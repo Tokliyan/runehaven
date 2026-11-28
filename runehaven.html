@@ -1117,6 +1117,16 @@
           brief hit-stop on heavy blows stay either way.</span></span>
         <span class="ctl"><button class="set-btn set-toggle" id="setScreenShake">ON</button></span>
       </div>
+      <div class="set-row">
+        <span class="lab">Wind motion
+          <br><span class="note">Grass, flowers and trees leaning as the wind gusts across the land.
+          Reduce motion turns it off too.</span></span>
+        <span class="ctl">
+          <button class="set-btn" id="setWindOff">OFF</button>
+          <button class="set-btn" id="setWindLow">LOW</button>
+          <button class="set-btn" id="setWindFull">FULL</button>
+        </span>
+      </div>
     </div>
 
     <div class="set-sec" id="secAccess">
@@ -2000,6 +2010,7 @@ function groundCacheReset() {
   for (const ch of gcChunks.values()) gcRelease(ch);
   gcChunks.clear();
   gcStats.resets++;
+  pbOnGroundReset();                 // Living World S4: the tuft lists are ground too (a new world, a new seed)
 }
 {
   const clearTiles = tileCache.clear.bind(tileCache);
@@ -7983,6 +7994,8 @@ function drawGroundTile(c, tx, ty) {
      THE COLOSSEUM AS A SET PIECE). 0 everywhere else, after one compare. */
   const arenaK = arenaFloorAt(tx, ty, b);
   if (arenaK) top = arenaK === 1 ? ARENA_TONES.sand[alt] : arenaK === 2 ? ARENA_TONES.slab[alt] : ARENA_TONES.pave[alt];
+  const pbT = !arenaK && pbOn(b);                     // Living World S4: this biome is forged
+  if (pbT) top = pbTone(b, tx, ty, top);
 
   // World edge treatment: deep water darkens toward the map border (stays dark)
   if (b === B.DEEP) {
@@ -8142,6 +8155,7 @@ function drawGroundTile(c, tx, ty) {
   c.lineTo(cx - IW2, cy);
   c.closePath();
   c.fill();
+  if (pbT) pbGroundTex(c, b, cx, cy);                              // Living World S4: the forged surface
   if (arenaK) drawArenaFloorDetail(c, arenaK, tx, ty, cx, cy);   // Gauntlet S2 R1
   else drawBiomeSeams(c, tx, ty, b, h, cx, cy);                   // RT pass: transitions
 
@@ -8172,10 +8186,10 @@ function drawGroundTile(c, tx, ty) {
       c.closePath();
       c.fill();
     }
-    // wind-blown dune ripples
+    // wind-blown dune ripples (Living World S4: a forged beach has them in its texture, crossing tile edges)
     c.strokeStyle = "rgba(178,155,110,0.55)";
     c.lineWidth = 1;
-    for (let k = 0; k < 2; k++) {
+    for (let k = 0; k < (pbT ? 0 : 2); k++) {
       const ry = cy - IH2 * 0.4 + (hash2(tx, ty, 92 + k) * IH2 * 1.2);
       const rx0 = cx - IW2 * 0.55, rx1 = cx + IW2 * 0.55;
       c.beginPath();
@@ -8191,6 +8205,7 @@ function drawGroundTile(c, tx, ty) {
        half of why a beach reads as banded: two near-identical shades with no
        texture between them leave the tile edges as the only thing to see. */
     for (let s = 0; s < 4; s++) {
+      if (pbT) break;                                     // Living World S4: the forged texture carries the grain
       const gh = hash2(tx, ty, 100 + s * 3);
       if (gh < 0.34) continue;
       const gu = (hash2(tx, ty, 101 + s * 3) - 0.5) * 1.3;   // tile-local u,v in [-0.65,0.65]
@@ -8583,6 +8598,7 @@ function drawGroundTile(c, tx, ty) {
     c.lineTo(cx + IW2 / 2, cy + IH2 / 2);
     c.stroke();
   }
+  if (pbT) pbGroundProps(c, tx, ty, b, cx, cy);                    // Living World S4: stones, logs, shells
 }
 
 /* =========================================================
@@ -10562,14 +10578,15 @@ function drawWeather(w, h) {
   /* A change of weather fills the whole screen at once; after that new
      ones enter from the top, a few a frame, up to the cap. */
   const seedAll = weatherParts.length === 0;
+  const wdr = pbAirWeatherDrift(kind), wext = Math.abs(wdr) * h / P.vy, wlo = wdr > 0 ? -wext : 0, whi = w + 60 + (wdr < 0 ? wext : 0);   // Living World S4: the wind's slant
   for (let n = 0; n < (seedAll ? want : 8) && weatherParts.length < want && weatherParts.length < WEATHER_PARTICLE_CAP; n++) {
-    weatherParts.push({ x: Math.random() * (w + 60), y: seedAll ? Math.random() * h : -10 - Math.random() * h * 0.3,
+    weatherParts.push({ x: wlo + Math.random() * (whi - wlo), y: seedAll ? Math.random() * h : -10 - Math.random() * h * 0.3,
                         s: 0.7 + Math.random() * 0.6, e: kind === "ash" && Math.random() < 0.15 });
   }
   for (const q of weatherParts) {
     const sway = kind === "rain" ? 0 : Math.sin(nowT / 700 + q.s * 9) * 12;
-    q.x += (P.vx + sway) * q.s * dt; q.y += P.vy * q.s * dt;
-    if (q.y > h + 8 || q.x < -20 || q.x > w + 80) { q.x = Math.random() * (w + 60); q.y = -8; }
+    q.x += (P.vx + sway + wdr) * q.s * dt; q.y += P.vy * q.s * dt;
+    if (q.y > h + 8 || q.x < wlo - 20 || q.x > whi + 20) { q.x = wlo + Math.random() * (whi - wlo); q.y = -8; }
     ctx.fillStyle = q.e ? P.ember : P.col;
     ctx.fillRect(Math.round(q.x), Math.round(q.y), P.w, P.h);
   }
@@ -15114,6 +15131,7 @@ function updateParticles(dt, t) {
       const tx = Math.floor(cam.x - 14 + Math.random() * 28);
       const ty = Math.floor(cam.y - 14 + Math.random() * 28);
       const b = biomeAt(tx, ty);
+      if (typeof pbAirSpawn === "function") pbAirSpawn(tx, ty, b, isNight);   // Living World S4: petals on a meadow gust, sand streaks
       /* v54 PART A: the spawn ambience, concentrated inside SAFE_RADIUS
          and nowhere else. Surface-only for the same reason the wisps
          below are: inside an interior me.x/me.y are the interior's own
@@ -15300,6 +15318,7 @@ function updateParticles(dt, t) {
     const p = particles[i];
     p.life -= dt;
     if (p.life <= 0) { particles.splice(i, 1); continue; }
+    if (p.pbAir) { pbAirStep(p, dt, t); } else   // Living World S4: petals, sand streaks
     if (p.kind === "firefly") {
       p.x += Math.sin(t / 600 + p.ph) * dt;
       p.y += Math.cos(t / 800 + p.ph) * dt;
@@ -15311,8 +15330,9 @@ function updateParticles(dt, t) {
       p.z = Math.abs(Math.sin(t / 220 + p.ph)) * 2.2;
       p.x += Math.sin(t / 1400 + p.ph) * dt * 0.5;
     } else if (p.kind === "leaf") {            // Gauntlet S2 R1: falls, swaying
-      p.x += (p.vx + Math.sin(t / 520 + p.ph) * 0.5) * dt;
-      p.y += (p.vy + Math.cos(t / 610 + p.ph) * 0.25) * dt;
+      const lw = pbAirLeafWind(p.x, p.y);   // Living World S4: with the wind
+      p.x += (p.vx + Math.sin(t / 520 + p.ph) * 0.5 + WIND.dx * lw) * dt;
+      p.y += (p.vy + Math.cos(t / 610 + p.ph) * 0.25 + WIND.dy * lw) * dt;
       p.z += p.vz * dt;
       if (p.z < 0) { particles.splice(i, 1); continue; }
     } else {
@@ -21677,6 +21697,2487 @@ function debugCreatureInfo() {
            measured: crMeasureCache.size, creatureBakes: forgeStats.creatureBakes, petHappyAt };
 }
 
+/* =====================================================================
+   Living World S4 — THE BREATHING LAND (README "Session 4 design")
+   One wind for the whole world, and the six home biomes through the
+   Pixel Forge: textured ground, tufts that lean as each gust passes,
+   pixel-art trees that bend with it, and small props baked into the
+   ground. Each biome is its OWN switch (PIXEL_BIOMES), so a biome the
+   owner does not sign off on stays exactly as it was — every hook below
+   returns early for a biome that is off.
+   Rules kept from the art skill: no gradients (flat fills and flat
+   pixel textures only); light from the top-left; tree placement and
+   density untouched (only how a tree is DRAWN changes); sprites use the
+   forge finish (own-hue outline, never black); everything snapped to
+   whole backing pixels.
+   ===================================================================== */
+/* Owner sign-off, one biome at a time (README "Batch approval"): a switch is
+   true only once the owner has approved that biome's before/after GIFs.
+   plains: approved by the owner on Sat 28 Nov 2026 (the five Plains GIFs of
+   docs/nightly/1b.md), so it ships true. Every other biome stays false until
+   its own GIFs are approved; a night build that wants to see one drives the
+   switch through debugSetPb and puts it back, as the gates here do.
+   A biome draws exactly as before Session 4 while its switch is false. */
+const PIXEL_BIOMES = { plains: true, meadow: false, forest: false, darkforest: false, sand: false, coast: false };
+function pbKeyOfB(b) {
+  return b === B.PLAINS ? "plains" : b === B.MEADOW ? "meadow" : b === B.FOREST ? "forest"
+    : b === B.DARKFOREST ? "darkforest" : b === B.SAND ? "sand"
+    : (b === B.SHALLOW || b === B.WATER || b === B.DEEP) ? "coast" : null;
+}
+function pbOn(b) { const k = pbKeyOfB(b); return !!(k && PIXEL_BIOMES[k]); }
+
+/* ---------------------------------------------------------------------
+   THE WIND. One field for the whole world, a pure function of the shared
+   world clock (Date.now() - worldEpoch) and the weather, so every client
+   sees the same gust cross the same field at the same moment with nothing
+   sent over the network. Direction drifts over minutes; gust crests are
+   bands that travel downwind at WIND_GUST_SPEED tiles a second. Anything
+   that leans reads windLean(x, y): a signed SCREEN-x lean, + to the right,
+   about -1..1. The setting scales it (Full 1 / Low 0.5 / Off 0) and Reduce
+   motion turns it off; at 0 nothing reads time, so two frames are equal.
+   --------------------------------------------------------------------- */
+const WIND_GUST_LEN = 11;          // TUNABLE: tiles between gust crests
+const WIND_GUST_SPEED = 3.4;       // TUNABLE: tiles a second the crests travel
+const WIND_WEATHER = { clear: 0.55, rain: 0.95, fog: 0.14, snow: 0.75, ash: 0.6 };   // TUNABLE: strength 0..1
+const WIND_AMP = { full: 1, low: 0.5, off: 0 };
+const WIND_MODES = ["off", "low", "full"];
+const WIND = { dx: 1, dy: 0, sx: 1, s: 0.55, amp: 1, tS: 0, kind: "clear" };
+function windAmpNow() {
+  if (typeof SETTINGS === "undefined") return 1;
+  if (SETTINGS.reduceMotion) return 0;
+  /* Membership, not a plain lookup: WIND_AMP is an object literal, so
+     WIND_AMP["__proto__"], ["constructor"], ["toString"], ["valueOf"] and
+     ["hasOwnProperty"] are all NOT undefined, and loadSettings accepts any
+     persisted STRING for this key (it checks typeof against the default, not
+     the value). A save holding one of those five would have made WIND.amp an
+     object or a function, which is truthy, so windLean would return NaN,
+     pbLeanFrame(NaN) is NaN, every forge key would carry "NaN", every bake
+     would draw nothing and cache a 1x1 transparent sprite, and the weather
+     particles would take x = NaN and never be recycled. Found by the slice 1b
+     review; the five keys are reachable from localStorage alone. */
+  const a = WIND_MODES.indexOf(SETTINGS.wind) >= 0 ? WIND_AMP[SETTINGS.wind] : undefined;
+  return a === undefined ? 1 : a;          // an unknown stored value reads as Full, never as an error
+}
+function windFrame(ms, kind) {
+  const tS = (ms / 1000) - (worldEpoch || 0);
+  const ang = hash2(worldSeed | 0, 17, 9931) * 6.2832 + 0.9 * Math.sin(tS / 240 + 1.3) + 0.35 * Math.sin(tS / 71 + 0.4);
+  WIND.dx = Math.cos(ang); WIND.dy = Math.sin(ang);
+  const sx = (WIND.dx - WIND.dy) * 0.70711;            // the wind's share of screen x
+  WIND.sx = sx >= 0 ? 0.4 + 0.6 * sx : -0.4 + 0.6 * sx; // never zero: a wind "into" the screen still leans things
+  const w = WIND_WEATHER[kind] !== undefined ? WIND_WEATHER[kind] : WIND_WEATHER.clear;
+  WIND.s = w * (0.82 + 0.18 * Math.sin(tS / 37 + 2.1));
+  WIND.amp = windAmpNow();
+  WIND.tS = tS; WIND.kind = kind || "clear";
+  return WIND;
+}
+/* the gust alone, 0..1 — a sharpened travelling wave, wobbled across its
+   front so a crest is a ragged band, not a ruled line */
+function windGust(x, y) {
+  const tS = WIND.tS, dx = WIND.dx, dy = WIND.dy;
+  const along = x * dx + y * dy, cross = y * dx - x * dy;
+  const k = 6.2832 / WIND_GUST_LEN;
+  let g = 0.5 + 0.5 * Math.sin(along * k - tS * WIND_GUST_SPEED * k + 0.9 * Math.sin(cross * 0.19 + tS * 0.11));
+  g = g * g * g;
+  const env = 0.6 + 0.4 * Math.sin(along * 0.043 - tS * 0.17 + cross * 0.061);
+  return g * env;
+}
+function windLean(x, y) {
+  if (!WIND.amp) return 0;
+  const flut = 0.07 * Math.sin(WIND.tS * 5.1 + x * 1.73 + y * 2.31);
+  return WIND.amp * WIND.sx * WIND.s * (0.3 + 0.95 * windGust(x, y) + flut);
+}
+/* a lean as one of the five baked frames, -2..2. PB_LEAN_GAIN sets how far an
+   ordinary clear-day gust bends things: at 2 the clear-weather crests barely
+   reached the first frame (measured: fewer pixels changed per frame than
+   before Session 4), at 3.2 a clear-day crest rolls the grass one to two
+   frames over and a storm holds it at two. */
+const PB_LEAN_GAIN = 3.2;          // TUNABLE
+function pbLeanFrame(l) { const k = Math.round(l * PB_LEAN_GAIN); return k < -2 ? -2 : k > 2 ? 2 : k; }
+
+/* ---------------------------------------------------------------------
+   THE GENERIC FORGE BAKE. The S3 creature bake, without the creature:
+   a box in logical px about an anchor, and a draw function that paints
+   into `ctx` at that anchor. Supersampled, box-filtered, quantised to
+   the cap, given the finish (own-hue outline, top-left light), trimmed.
+   Sprites live in the shared forge cache, so they count against
+   FORGE_CACHE_MAX / FORGE_CACHE_PX like every hero and creature.
+   --------------------------------------------------------------------- */
+let pbHi = null, pbHiCtx = null, pbFrameNo = 0, pbForceLeft = 0, pbTreeLeft = 0, pbTreeMsLeft = 0;
+/* The scenery forge has its OWN budget, back-off and on-switch, and shares
+   only the cache with the heroes and creatures: a screen of grass and trees
+   must never take a frame's bakes from a player's sprite, and a scenery bake
+   that fails must never pause the heroes' forge. */
+let pbForgeOk = true, pbBackoffUntil = 0, pbLeft = 0, pbMsLeft = 0;
+const PB_BAKES_PER_FRAME = 4, PB_MS_PER_FRAME = 4;
+const PB_FORCE_PER_FRAME = 40;     // ground props bake inside a chunk bake, outside the 4-a-frame budget, up to this many
+/* Trees have their OWN small budget: a forest is hundreds of trees in a few
+   dozen looks, and on the shared 4-a-frame budget (heroes first) walking into
+   one showed old and forged trees side by side for seconds. With this, a new
+   forest is fully forged within a second or so; the cost is a few ms a frame
+   only while it fills, then nothing. */
+const PB_TREE_BAKES_PER_FRAME = 3, PB_TREE_MS_PER_FRAME = 6;
+const pbStats = { bakes: 0, fails: 0, ms: 0, maxMs: 0, hits: 0, misses: 0, texGen: 0, texMs: 0,
+                  tufts: 0, trees: 0, treeFallbacks: 0, props: 0, tuftLists: 0, propBakes: 0 };
+function pbBake(box, px, draw, opts) {
+  const fin = !opts || opts.finish !== false;
+  const pad = fin ? px : 0;
+  const L = box.l - pad, T = box.t - pad, R = box.r + pad, Bt = box.b + pad;
+  const W = Math.max(1, Math.ceil((R - L) / px)), H = Math.max(1, Math.ceil((Bt - T) / px));
+  const SSc = FORGE_SS, HW = W * SSc, HH = H * SSc;
+  if (!pbHi) { pbHi = document.createElement("canvas"); try { pbHiCtx = pbHi.getContext("2d", { willReadFrequently: true }); } catch (e) { pbHiCtx = null; } }
+  const hc = pbHiCtx;
+  if (!hc || typeof hc.getImageData !== "function") return null;
+  if (pbHi.width < HW || pbHi.height < HH) { pbHi.width = Math.max(pbHi.width, HW); pbHi.height = Math.max(pbHi.height, HH); }
+  const t0 = performance.now();
+  hc.setTransform(1, 0, 0, 1, 0, 0); hc.globalAlpha = 1; hc.globalCompositeOperation = "source-over";
+  hc.clearRect(0, 0, HW, HH);
+  const sc = SSc / px;
+  hc.setTransform(sc, 0, 0, sc, -L * sc, -T * sc);
+  const was = ctx;
+  ctx = hc;
+  try { draw(hc); } finally { ctx = was; }
+  hc.setTransform(1, 0, 0, 1, 0, 0); hc.globalAlpha = 1;
+  const img = hc.getImageData(0, 0, HW, HH);
+  if (!img || !img.data || img.data.length !== HW * HH * 4) return null;
+  const out = forgeDownsample(img.data, HW, W, H, SSc, opts && opts.cut || FORGE_ALPHA_CUT);
+  forgeQuantize(out, FORGE_MAX_COLORS);
+  if (fin) forgeFinish(out, W, H, 0);
+  const colors = forgeQuantize(out, FORGE_MAX_COLORS);
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (out[(y * W + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = 0; y1 = 0; }
+  const TW = x1 - x0 + 1, TH = y1 - y0 + 1;
+  const cv = document.createElement("canvas"); cv.width = TW; cv.height = TH;
+  const oc = cv.getContext("2d");
+  if (!oc || typeof oc.createImageData !== "function") return null;
+  const id = oc.createImageData(TW, TH);
+  if (!id || !id.data || id.data.length !== TW * TH * 4) return null;
+  for (let y = 0; y < TH; y++) id.data.set(out.subarray(((y + y0) * W + x0) * 4, ((y + y0) * W + x0 + TW) * 4), y * TW * 4);
+  oc.putImageData(id, 0, 0);
+  const ms = performance.now() - t0;
+  pbStats.bakes++; pbStats.ms += ms; if (ms > pbStats.maxMs) pbStats.maxMs = ms;
+  if (colors > forgeStats.maxColors) forgeStats.maxColors = colors;
+  return { cv, W: TW, H: TH, ax: -L / px - x0, ay: -T / px - y0, px, colors, pb: true };
+}
+/* the sprite for a key at a grid, or null (the caller then skips or draws the old way) */
+function pbSprite(key, px, box, draw, opts) {
+  if (!FORGE_ON || !pbForgeOk) return null;
+  const k = "pb|" + key + "|" + px.toFixed(5);
+  let e = forgeCache.get(k);
+  if (e) {
+    if (e.__pbF !== pbFrameNo) { forgeCache.delete(k); forgeCache.set(k, e); e.__pbF = pbFrameNo; }   // LRU touch once a frame
+    pbStats.hits++;
+    return e;
+  }
+  const now = performance.now();
+  const force = !!(opts && opts.force) && pbForceLeft > 0;
+  const tree = !!(opts && opts.tree);
+  if (now < pbBackoffUntil) { pbStats.misses++; return null; }
+  if (opts && opts.peek) { pbStats.misses++; return null; }          // look in the cache only
+  if (tree ? !(pbTreeLeft > 0 && pbTreeMsLeft > 0) : (!force && !(pbLeft > 0 && pbMsLeft > 0))) { pbStats.misses++; return null; }
+  if (tree) pbTreeLeft--; else if (force) pbForceLeft--; else pbLeft--;
+  const t0 = performance.now();
+  try { e = pbBake(box, px, draw, opts); } catch (err) { e = null; }
+  if (tree) pbTreeMsLeft -= performance.now() - t0;
+  else if (!force) pbMsLeft -= performance.now() - t0;
+  if (!e) {
+    pbStats.fails++;
+    if (pbStats.bakes === 0) pbForgeOk = false;      // a context that cannot be read back (a harness stub): no scenery forge here
+    else pbBackoffUntil = now + FORGE_BACKOFF_MS;
+    return null;
+  }
+  e.__pbF = pbFrameNo;
+  forgeCacheAdd(k, e);
+  return e;
+}
+/* draw a pb sprite with its anchor at (sx, sy), snapped to a whole backing pixel */
+function pbDraw(c, e, sx, sy, S) {
+  let x = sx - e.ax * e.px, y = sy - e.ay * e.px;
+  if (c === ctx) {
+    x = Math.round((x + renderShX) * VIEW_SCALE) / VIEW_SCALE - renderShX;
+    y = Math.round((y + renderShY) * VIEW_SCALE) / VIEW_SCALE - renderShY;
+  } else if (S) {                                   // a ground chunk: snap in the chunk's own backing grid
+    x = camOX + Math.round((x - camOX) * S) / S;
+    y = camOY + Math.round((y - camOY) * S) / S;
+  }
+  const was = c.imageSmoothingEnabled;
+  if (was) c.imageSmoothingEnabled = false;
+  c.drawImage(e.cv, x, y, e.W * e.px, e.H * e.px);
+  if (was) c.imageSmoothingEnabled = true;
+}
+function pbFrameStart() { pbFrameNo++; pbForceLeft = PB_FORCE_PER_FRAME; pbTreeLeft = PB_TREE_BAKES_PER_FRAME; pbTreeMsLeft = PB_TREE_MS_PER_FRAME; pbLeft = PB_BAKES_PER_FRAME; pbMsLeft = PB_MS_PER_FRAME; }
+/* the grid sprites are baked at: the zoom TARGET, as S2 does for heroes, so easing reuses and never re-bakes */
+function pbPx() { return forgeGrid(RENDER_DPR * zoomTarget).px; }
+
+/* ---------------------------------------------------------------------
+   PALETTES. Every colour is the biome's own locked PAL hue moved in value
+   (and a little in warmth), so a forged biome is still unmistakably the
+   biome the skill locked — only now it has a surface.
+   --------------------------------------------------------------------- */
+function pbRGB(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function pbMix(hex, f, warm) {          // value f, plus a warm (+) or cool (-) push
+  const c = pbRGB(hex), w = warm || 0;
+  return [Math.max(0, Math.min(255, c[0] * f + w * 10)), Math.max(0, Math.min(255, c[1] * f + w * 4)), Math.max(0, Math.min(255, c[2] * f - w * 8))];
+}
+function pbCss(rgb) { return "rgb(" + (rgb[0] | 0) + "," + (rgb[1] | 0) + "," + (rgb[2] | 0) + ")"; }
+
+/* ---------------------------------------------------------------------
+   GROUND TEXTURE. One tileable PB_TEX-art-pixel texture per biome, laid
+   over the tile's flat top as a CanvasPattern anchored to the WORLD (not
+   the screen and not the chunk), so a blade, a ripple or a leaf crosses a
+   tile edge without a seam and two chunks baked under different cameras
+   meet exactly. Only marks are painted; between them the tile's own flat
+   top (checker, tone patch, deep-water darkening) shows through, so the
+   locked palette is still the ground. The texture is flat pixels — no
+   gradient anywhere.
+   --------------------------------------------------------------------- */
+const PB_TEX = 192;                      // art px, tileable (TUNABLE; a multiple of 48)
+const pbTexCache = new Map();            // biome -> { cv, pat } (pat null where patterns cannot be made)
+function pbTn(x, y, cell, salt) {        // tileable value noise, 0..1
+  const P = PB_TEX / cell, fx = x / cell, fy = y / cell;
+  const ix = Math.floor(fx), iy = Math.floor(fy), u = fx - ix, v = fy - iy;
+  const a = hash2(ix % P, iy % P, salt), b = hash2((ix + 1) % P, iy % P, salt);
+  const c = hash2(ix % P, (iy + 1) % P, salt), d = hash2((ix + 1) % P, (iy + 1) % P, salt);
+  const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+  return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
+}
+function pbTexGen(b) {
+  const T = PB_TEX, buf = new Uint8ClampedArray(T * T * 4);
+  const put = (x, y, rgb) => { x = ((x % T) + T) % T; y = ((y % T) + T) % T; const i = (y * T + x) * 4; buf[i] = rgb[0]; buf[i + 1] = rgb[1]; buf[i + 2] = rgb[2]; buf[i + 3] = 255; };
+  const base = PAL[b][0];
+  let seed = 7 + b * 131;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed & 0xffffff) / 0x1000000; };
+  const patch = (x, y) => pbTn(x, y, 48, 11 + b) * 0.62 + pbTn(x, y, 24, 23 + b) * 0.38;
+  const blades = (n, hMin, hMax, dk, md, lt, tip) => {
+    for (let i = 0; i < n; i++) {
+      const x = (rnd() * T) | 0, y = (rnd() * T) | 0, p = patch(x, y);
+      const h = hMin + ((rnd() * (hMax - hMin + 1)) | 0);
+      const col = p > 0.58 ? dk : p < 0.4 ? lt : md;
+      const lean = rnd() < 0.3 ? (rnd() < 0.5 ? -1 : 1) : 0;
+      for (let k = 0; k < h; k++) put(x + (k === h - 1 ? lean : 0), y - k, k === h - 1 ? tip : col);
+    }
+  };
+  if (b === B.PLAINS || b === B.MEADOW || b === B.FOREST) {
+    const dk = pbMix(base, 0.8, -0.2), md = pbMix(base, 0.9), lt = pbMix(base, 1.1, 0.4), tip = pbMix(base, 1.2, 0.6);
+    blades(b === B.FOREST ? 520 : b === B.MEADOW ? 1000 : 820, 2, 3, dk, md, lt, tip);
+    /* clumps: little fans of three blades, dark where the patch runs deep and
+       sunlit where it runs thin — the shape of grass, never a per-pixel speckle */
+    for (let i = 0; i < 260; i++) {
+      const x = (rnd() * T) | 0, y = (rnd() * T) | 0, p = patch(x, y);
+      if (p > 0.3 && p < 0.62) continue;
+      const c1 = p >= 0.62 ? pbMix(base, 0.78, -0.3) : pbMix(base, 1.1, 0.5), c2 = p >= 0.62 ? pbMix(base, 0.86, -0.2) : pbMix(base, 1.18, 0.6);
+      put(x, y, c1); put(x, y - 1, c1); put(x, y - 2, c2); put(x - 1, y, c1); put(x - 2, y - 1, c2); put(x + 1, y, c1); put(x + 2, y - 1, c2);
+    }
+    if (b === B.PLAINS) for (let i = 0; i < 60; i++) {               // pebbles: lit top, shaded foot
+      const x = (rnd() * T) | 0, y = (rnd() * T) | 0;
+      put(x, y, [176, 164, 140]); put(x + 1, y, [160, 148, 124]); put(x, y + 1, [118, 110, 92]); put(x + 1, y + 1, [118, 110, 92]);
+    }
+    if (b === B.MEADOW) {
+      const cols = [[248, 246, 236], [246, 214, 92], [232, 128, 160], [176, 150, 224]];
+      for (let i = 0; i < 150; i++) {                                // clover and flower specks
+        const x = (rnd() * T) | 0, y = (rnd() * T) | 0;
+        if (rnd() < 0.55) { const c = pbMix(base, 1.14, 0.2); put(x, y, c); put(x + 1, y, c); put(x, y + 1, c); }
+        else put(x, y, cols[(rnd() * cols.length) | 0]);
+      }
+    }
+    if (b === B.FOREST) {
+      const litter = [[138, 112, 62], [112, 90, 50], [156, 124, 66]];
+      for (let i = 0; i < 420; i++) {                                // leaf litter
+        const x = (rnd() * T) | 0, y = (rnd() * T) | 0, c = litter[(rnd() * 3) | 0];
+        put(x, y, c); if (rnd() < 0.6) put(x + 1, y, c);
+      }
+      for (let i = 0; i < 34; i++) {                                 // twigs
+        let x = (rnd() * T) | 0, y = (rnd() * T) | 0; const d = rnd() < 0.5 ? 1 : -1;
+        for (let k = 0; k < 4; k++) { put(x, y, [92, 70, 42]); x += d; if (k & 1) y++; }
+      }
+      for (let y = 0; y < T; y++) for (let x = 0; x < T; x++)        // moss
+        if (pbTn(x, y, 24, 61) > 0.7 && hash2(x, y, 63) > 0.35) put(x, y, pbMix(base, 0.84, -0.4));
+    }
+  } else if (b === B.DARKFOREST) {
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+      const p = patch(x, y);
+      if (p > 0.66 && hash2(x, y, 71) > 0.45) put(x, y, [50, 52, 38]);       // bare dark earth, broken up
+      else if (p > 0.6 && hash2(x, y, 72) > 0.75) put(x, y, [54, 60, 42]);
+      else if (p < 0.34 && hash2(x, y, 73) > 0.62) put(x, y, pbMix(base, 1.22, -0.2));   // moss
+    }
+    for (let i = 0; i < 26; i++) {                                   // roots: sinuous dark-brown lines
+      let x = rnd() * T, y = rnd() * T, a = rnd() * 6.28;
+      const len = 10 + rnd() * 18;
+      for (let k = 0; k < len; k++) { put(x | 0, y | 0, [58, 42, 28]); put((x | 0), (y | 0) + 1, [36, 28, 20]); a += (rnd() - 0.5) * 0.7; x += Math.cos(a); y += Math.sin(a) * 0.5; }
+    }
+    for (let i = 0; i < 40; i++) { const x = (rnd() * T) | 0, y = (rnd() * T) | 0; put(x, y, [96, 86, 66]); }   // needles and grit
+  } else if (b === B.SAND) {
+    const dk = pbMix(base, 0.86, 0.3), lt = pbMix(base, 1.05, 0.2);
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {        // wind ripples, wobbled; period divides the tile
+      const w = (x * 2 + y * 4 + pbTn(x, y, 48, 81) * 22) / 12;
+      const f = w - Math.floor(w);
+      if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);
+    }
+    for (let i = 0; i < 260; i++) { const x = (rnd() * T) | 0, y = (rnd() * T) | 0; put(x, y, rnd() < 0.5 ? pbMix(base, 0.8, 0.4) : [248, 240, 214]); }
+  } else if (b === B.SHALLOW || b === B.WATER || b === B.DEEP) {
+    const lt = pbMix(base, b === B.DEEP ? 1.12 : 1.1, -0.3), dk = pbMix(base, 0.9, -0.2);
+    for (let i = 0; i < (b === B.DEEP ? 70 : 120); i++) {             // wavelets: a lit crest over a dark trough
+      const x = (rnd() * T) | 0, y = (rnd() * T) | 0, n = 3 + ((rnd() * 4) | 0);
+      for (let k = 0; k < n; k++) { put(x + k, y, lt); put(x + k + 1, y + 1, dk); }
+    }
+    if (b === B.SHALLOW) for (let y = 0; y < T; y++) for (let x = 0; x < T; x++)   // the floor you can see through
+      if (pbTn(x, y, 24, 91) > 0.68 && hash2(x, y, 93) > 0.55) put(x, y, pbMix(base, 0.93, 0.3));
+  }
+  return buf;
+}
+function pbTexture(b) {
+  let t = pbTexCache.get(b);
+  if (t) return t;
+  const t0 = performance.now();
+  t = { cv: null, pat: null };
+  try {
+    const cv = document.createElement("canvas"); cv.width = PB_TEX; cv.height = PB_TEX;
+    const c = cv.getContext("2d");
+    if (c && typeof c.createImageData === "function" && typeof c.createPattern === "function") {
+      const id = c.createImageData(PB_TEX, PB_TEX);
+      if (id && id.data && id.data.length === PB_TEX * PB_TEX * 4) {
+        id.data.set(pbTexGen(b)); c.putImageData(id, 0, 0);
+        t.cv = cv; t.pat = c.createPattern(cv, "repeat") || null;
+        if (t.pat && typeof t.pat.setTransform !== "function") t.pat = null;
+      }
+    }
+  } catch (e) { t.pat = null; }
+  pbTexCache.set(b, t);
+  pbStats.texGen++; pbStats.texMs += performance.now() - t0;
+  return t;
+}
+/* a world rebuild (new seed, reset) drops the tuft lists with the ground
+   chunks. A declared function so the ground reset can call it before this
+   module's consts exist (the first world build); the TDZ is caught. */
+function pbOnGroundReset() { try { pbTuftLists.clear(); } catch (e) { /* not initialised yet: nothing to drop */ } }
+/* a tile's tone patch: the flat top moved one small step lighter or darker by
+   slow world noise, so a field reads in broad rolling patches, not a grid */
+function pbTone(b, tx, ty, top) {
+  if (b === B.DEEP || b === B.WATER) return top;
+  const v = valueNoise(tx / 7.5, ty / 7.5, worldSeed + 1907) * 0.65 + valueNoise(tx / 3.1, ty / 3.1, worldSeed + 1913) * 0.35;
+  return v > 0.62 ? shade(top, 0.972) : v < 0.36 ? shade(top, 1.025) : top;
+}
+let PB_TEX_ON = true;     // flipped only by the harness, to compare the textured and flat ground
+/* the texture over one tile top: called by drawGroundTile right after the flat top fill */
+function pbGroundTex(c, b, cx, cy) {
+  if (!PB_TEX_ON) return;
+  const t = pbTexture(b);
+  if (!t.pat) return;
+  const S = c === ctx ? VIEW_SCALE : gcBakeScale();
+  const a = forgeGrid(S).px;               // logical px per art px at this context's scale
+  try {
+    t.pat.setTransform(new DOMMatrix([a, 0, 0, a, camOX, camOY]));   // world-anchored: art px (0,0) at the iso origin
+  } catch (e) { return; }
+  const was = c.imageSmoothingEnabled;
+  c.imageSmoothingEnabled = false;
+  c.fillStyle = t.pat;
+  c.beginPath();
+  c.moveTo(cx, cy - IH2); c.lineTo(cx + IW2, cy); c.lineTo(cx, cy + IH2); c.lineTo(cx - IW2, cy);
+  c.closePath();
+  c.fill();
+  c.imageSmoothingEnabled = was;
+}
+
+/* ---------------------------------------------------------------------
+   GROUND PROPS — small forged things baked INTO the ground chunk (they do
+   not move, so they cost nothing per frame): stones, stumps, logs,
+   mushrooms, roots, bones, shells, driftwood, starfish. Placed by tile
+   hash inside the diamond's middle so nothing pokes past the tile edge.
+   --------------------------------------------------------------------- */
+const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };
+const PB_PROPS = {
+  plains:     ["stones", "clover", "molehill", "clover"],
+  meadow:     ["stones", "clover", "clover"],
+  forest:     ["mushrooms", "stump", "log", "mossrock", "mushrooms", "roots"],
+  darkforest: ["roots", "glowshrooms", "bones", "roots", "thorns", "deadlog"],
+  sand:       ["shells", "driftwood", "starfish", "shells", "pebbles"],
+};
+function pbPropDraw(kind, v) {
+  return (c) => {
+    const r = (s) => hash2(v, s, 777);
+    const poly = (col, pts) => { c.fillStyle = col; c.beginPath(); c.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.closePath(); c.fill(); };
+    const ell = (col, x, y, rx, ry) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 6.2832); c.fill(); };
+    if (kind === "stones" || kind === "pebbles") {
+      const n = kind === "pebbles" ? 4 : 3;
+      for (let i = 0; i < n; i++) { const x = (r(i) - 0.5) * 9, y = (r(i + 9) - 0.5) * 4, s = 1.2 + r(i + 20) * 1.6;
+        ell("#7c7466", x + 0.4, y + 0.5, s * 1.1, s * 0.7); ell("#a59c88", x, y, s, s * 0.62); ell("#c8bfaa", x - s * 0.3, y - s * 0.25, s * 0.45, s * 0.3); }
+    } else if (kind === "molehill") {
+      ell("#5e4630", 0, 0.5, 4.2, 2.2); ell("#7a5c3c", -0.4, -0.3, 3.4, 1.8); ell("#94704a", -1, -0.8, 1.6, 0.8);
+    } else if (kind === "clover") {
+      for (let i = 0; i < 5; i++) { const x = (r(i) - 0.5) * 8, y = (r(i + 7) - 0.5) * 3.5;
+        ell("#4f7c34", x, y, 1.6, 1); ell("#78a84c", x - 0.4, y - 0.3, 1, 0.6); }
+      if (r(30) > 0.5) ell("#f4f0e4", (r(31) - 0.5) * 6, -1, 0.9, 0.9);
+    } else if (kind === "mushrooms" || kind === "glowshrooms") {
+      const glow = kind === "glowshrooms";
+      const n = 2 + ((r(1) * 3) | 0);
+      for (let i = 0; i < n; i++) { const x = (r(i + 2) - 0.5) * 8, y = (r(i + 12) - 0.5) * 3, h = 2 + r(i + 22) * 2.4, w = 1.6 + r(i + 32) * 1.2;
+        poly(glow ? "#b8d8c8" : "#e8dcc4", [x - 0.5, y, x + 0.5, y, x + 0.4, y - h, x - 0.4, y - h]);
+        ell(glow ? "#4fb8a4" : (r(40 + i) > 0.5 ? "#c4442e" : "#9a6a3c"), x, y - h, w, w * 0.6);
+        ell(glow ? "#a8f4dc" : (r(40 + i) > 0.5 ? "#e8664a" : "#b88a54"), x - w * 0.3, y - h - w * 0.2, w * 0.5, w * 0.3);
+        if (!glow && r(40 + i) > 0.5) ell("#f8f0e0", x + w * 0.2, y - h - w * 0.1, 0.4, 0.3); }
+    } else if (kind === "stump") {
+      poly("#5c3e24", [-3.6, 0, 3.6, 0, 3.2, -4, -3.2, -4]);
+      ell("#4a301c", 0, 0, 3.6, 1.6); ell("#b08a5c", 0, -4, 3.2, 1.5); ell("#8a6a44", 0, -4, 2, 0.9); ell("#b08a5c", 0, -4, 0.8, 0.4);
+      poly("#5c3e24", [-3.6, -0.2, -5.6, 0.8, -3.2, 0.6]);
+    } else if (kind === "log" || kind === "deadlog") {
+      const dead = kind === "deadlog", bark = dead ? "#3e3226" : "#6b4a2c", lit = dead ? "#5a4a36" : "#87603a", end = dead ? "#6e604a" : "#c49a66";
+      poly(bark, [-8, -1, 6, -4.5, 7, -1.5, -7, 2]); poly(lit, [-8, -1, 6, -4.5, 6.4, -3.6, -7.6, -0.1]);
+      ell(end, 6.6, -3, 1.6, 1.8); ell(bark, 6.6, -3, 0.7, 0.8);
+      if (!dead) ell("#5d8a3c", -2, -1.6, 2.2, 0.9);
+    } else if (kind === "mossrock") {
+      ell("#6a6658", 0.5, 0.3, 4.8, 2.6); ell("#8e8a7a", 0, -0.6, 4.2, 2.3); ell("#5f8c3e", -0.8, -2, 3.2, 1.1); ell("#7cab50", -1.4, -2.4, 1.6, 0.6);
+    } else if (kind === "roots") {
+      c.strokeStyle = "#4a3422"; c.lineWidth = 1.3; c.beginPath();
+      for (let i = 0; i < 3; i++) { const a = (r(i) - 0.5) * 2.4; c.moveTo(0, -1); c.quadraticCurveTo(Math.cos(a) * 4, Math.sin(a) * 2 + 0.5, Math.cos(a) * 8, Math.sin(a) * 3 + 1); }
+      c.stroke();
+      c.strokeStyle = "#6a4c32"; c.lineWidth = 0.6; c.beginPath(); c.moveTo(0, -1.4); c.quadraticCurveTo(2.6, -0.6, 5, 0.2); c.stroke();
+    } else if (kind === "bones") {
+      ell("#d8d0bc", -2, 0, 2.2, 1.6); ell("#2a261e", -2.7, -0.2, 0.5, 0.45); ell("#2a261e", -1.3, -0.2, 0.5, 0.45);
+      poly("#cfc6b0", [0.6, 0.6, 6, -1, 6.3, -0.2, 0.9, 1.4]); ell("#e4dccb", 6.2, -0.6, 0.9, 0.7);
+    } else if (kind === "thorns") {
+      c.strokeStyle = "#3a2e22"; c.lineWidth = 0.9; c.beginPath();
+      for (let i = 0; i < 4; i++) { const x = (r(i) - 0.5) * 8; c.moveTo(x, 0.5); c.quadraticCurveTo(x + 2, -3, x + (r(i + 5) - 0.5) * 6, -5 - r(i + 9) * 3); }
+      c.stroke(); for (let i = 0; i < 4; i++) ell("#5a2a2a", (r(i + 20) - 0.5) * 7, -2 - r(i + 30) * 3, 0.6, 0.6);
+    } else if (kind === "shells") {
+      for (let i = 0; i < 3; i++) { const x = (r(i) - 0.5) * 9, y = (r(i + 9) - 0.5) * 4;
+        ell(r(i + 3) > 0.5 ? "#f2e6d8" : "#e8b8a4", x, y, 1.3, 0.9); ell("#c8a890", x + 0.3, y + 0.3, 0.5, 0.3); }
+    } else if (kind === "driftwood") {
+      poly("#9a8466", [-7, 0.5, 5, -2.5, 6, -1, -6, 2]); poly("#c0ab88", [-7, 0.5, 5, -2.5, 5.2, -1.9, -6.6, 1.1]);
+      poly("#9a8466", [1, -1.6, 4, -4.6, 4.7, -4, 2, -0.8]);
+    } else if (kind === "starfish") {
+      c.fillStyle = "#e0784a"; c.beginPath();
+      for (let i = 0; i < 10; i++) { const a = -1.5708 + i * 0.6283, rr = i & 1 ? 1.1 : 3; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * 0.6); }
+      c.closePath(); c.fill(); ell("#f4a070", -0.5, -0.4, 0.9, 0.5);
+    }
+  };
+}
+const PB_PROP_BOX = { l: -11, r: 11, t: -9, b: 4 };
+function pbPropSprite(kind, v, px, force) {
+  return pbSprite("prop|" + kind + "|" + v, px, PB_PROP_BOX, pbPropDraw(kind, v), { force });
+}
+/* called by drawGroundTile after the tile's own detail */
+function pbGroundProps(c, tx, ty, b, cx, cy) {
+  const key = pbKeyOfB(b), p = PB_PROP_P[key];
+  if (!p || !PIXEL_BIOMES[key]) return;
+  if (hash2(tx, ty, 1931) > p) return;
+  if (distToSeg(tx + 0.5, ty + 0.5, SPAWN.x, SPAWN.y, SPAWN_FORGE.x, SPAWN_FORGE.y) < 1.2) return;   // keep the spawn trail clean
+  const list = PB_PROPS[key], kind = list[(hash2(tx, ty, 1933) * list.length) | 0];
+  const v = (hash2(tx, ty, 1937) * 3) | 0;
+  const S = c === ctx ? VIEW_SCALE : gcBakeScale();
+  const e = pbPropSprite(kind, v, forgeGrid(S).px, true);
+  if (!e) return;
+  const ox = (hash2(tx, ty, 1939) - 0.5) * IW2 * 0.5, oy = (hash2(tx, ty, 1941) - 0.5) * IH2 * 0.4;
+  pbDraw(c, e, cx + ox, cy + oy, c === ctx ? 0 : S);
+  pbStats.props++;
+}
+
+/* ---------------------------------------------------------------------
+   TUFTS — the grass that breathes. Per ground chunk, a fixed list of
+   tufts (where, what kind) built once from tile hashes; each frame every
+   visible tuft picks one of five baked lean frames from windLean, plus a
+   push away from the local player wading through it. Five frames, not a
+   per-frame redraw: a screen of 600+ tufts is 600 drawImage calls. At the
+   two strongest frames the blade tips catch the light, so a gust shows as
+   a pale band rolling across the field.
+   --------------------------------------------------------------------- */
+const PB_TUFT_KINDS = ["grass", "tallgrass", "flowers", "fern", "deadgrass", "dunegrass", "reeds", "lily"];
+const PB_TUFT_CHUNK = 16, PB_TUFT_LISTS_MAX = 160, PB_TUFT_BUILDS_PER_FRAME = 3;
+const pbTuftLists = new Map();
+function pbTuftPlan(tx, ty, b) {      // [count, kind index, variant base]
+  const h = hash2(tx, ty, 2011), patch = valueNoise(tx / 5.3, ty / 5.3, worldSeed + 2017);
+  if (b === B.PLAINS) { if (patch > 0.64) return [1 + (h > 0.55 ? 1 : 0), 1]; return [h > 0.8 ? 1 : 0, 0]; }
+  if (b === B.MEADOW) { const drift = valueNoise(tx / 4.1, ty / 4.1, worldSeed + 2027); return drift > 0.58 ? [1 + (h > 0.5 ? 1 : 0), 2] : [h > 0.7 ? 1 : 0, 0]; }
+  if (b === B.FOREST) return [h > 0.72 ? 1 : 0, h > 0.86 ? 3 : 0];
+  if (b === B.DARKFOREST) return [h > 0.82 ? 1 : 0, 4];
+  if (b === B.SAND) {
+    let grassN = false;
+    for (let k = 0; k < 4; k++) { const nb = biomeAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)); if (nb === B.PLAINS || nb === B.MEADOW || nb === B.FOREST) grassN = true; }
+    return [(grassN ? h > 0.55 : h > 0.95) ? 1 : 0, 5];
+  }
+  if (b === B.SHALLOW) {
+    let land = false;
+    for (let k = 0; k < 4; k++) { const nh = heightAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)); if (nh >= 0) land = true; }
+    if (land) return [h > 0.5 ? 1 + (h > 0.8 ? 1 : 0) : 0, 6];
+    return [h > 0.965 ? 1 : 0, 7];
+  }
+  return [0, 0];
+}
+function pbBuildTufts(cx, cy) {
+  const out = [];
+  const x0 = cx * PB_TUFT_CHUNK, y0 = cy * PB_TUFT_CHUNK;
+  for (let ty = y0; ty < y0 + PB_TUFT_CHUNK; ty++) for (let tx = x0; tx < x0 + PB_TUFT_CHUNK; tx++) {
+    if (tx < 0 || ty < 0 || tx >= N || ty >= N) continue;
+    const b = biomeAt(tx, ty);
+    if (!pbOn(b)) continue;
+    if (arenaFloorAt(tx, ty, b)) continue;
+    if (distToSeg(tx + 0.5, ty + 0.5, SPAWN.x, SPAWN.y, SPAWN_FORGE.x, SPAWN_FORGE.y) < 0.9) continue;   // the trail stays a trail
+    const plan = pbTuftPlan(tx, ty, b);
+    for (let i = 0; i < plan[0]; i++) {
+      const gx = tx + 0.18 + hash2(tx, ty, 2031 + i * 7) * 0.64, gy = ty + 0.18 + hash2(tx, ty, 2033 + i * 7) * 0.64;
+      const kind = plan[1] === 0 && b === B.FOREST && i > 0 ? 3 : plan[1];
+      out.push(gx, gy, groundZ(gx, gy), kind, (hash2(tx, ty, 2037 + i * 7) * 3) | 0, b);
+    }
+  }
+  pbStats.tuftLists++;
+  return Float32Array.from(out);
+}
+const PB_TUFT_BOX = { l: -9, r: 9, t: -18, b: 2 };
+function pbTuftColors(b) {
+  const base = PAL[b] ? PAL[b][0] : "#8fb562";
+  return { dk: pbCss(pbMix(base, 0.74, -0.2)), md: pbCss(pbMix(base, 0.86)), lt: pbCss(pbMix(base, 1.04, 0.3)), tip: pbCss(pbMix(base, 1.2, 0.8)) };
+}
+function pbTuftDraw(kind, v, k, b) {
+  return (c) => {
+    const r = (s) => hash2(v * 31 + kind, s, 2099);
+    const bend = k * 1.7;                                  // tip offset in logical px at this frame
+    const sheen = Math.abs(k) >= 1;                        // a bent blade shows its paler side: the gust band
+    const g = b === B.SHALLOW ? pbTuftColors(B.MEADOW) : b === B.SAND ? pbTuftColors(B.PLAINS) : pbTuftColors(b);
+    const tipC = Math.abs(k) === 2 ? g.tip : g.lt;
+    const blade = (x0, h, w, col, tipCol, extra) => {
+      const tx = x0 + bend * (0.8 + (extra || 0)), ty = -h;
+      c.fillStyle = col; c.beginPath();
+      c.moveTo(x0 - w, 0); c.quadraticCurveTo(x0 - w * 0.3 + bend * 0.25, -h * 0.55, tx, ty);
+      c.quadraticCurveTo(x0 + w * 0.3 + bend * 0.25, -h * 0.55, x0 + w, 0); c.closePath(); c.fill();
+      if (tipCol) { c.fillStyle = tipCol; c.beginPath(); c.moveTo(tx, ty); c.lineTo(tx - w * 0.6 + bend * 0.1, ty + h * 0.3); c.lineTo(tx + w * 0.6 + bend * 0.1, ty + h * 0.3); c.closePath(); c.fill(); }
+    };
+    const head = (x0, h, col, rr) => { const hx = x0 + bend * 0.95, hy = -h;
+      c.strokeStyle = g.md; c.lineWidth = 0.55; c.beginPath(); c.moveTo(x0, 0); c.quadraticCurveTo(x0 + bend * 0.2, -h * 0.5, hx, hy); c.stroke();
+      c.fillStyle = col; c.beginPath(); c.ellipse(hx, hy, rr, rr * 0.85, 0, 0, 6.2832); c.fill(); };
+    if (kind === 0 || kind === 1 || kind === 2) {             // grass / tall grass / flowers
+      const tall = kind === 1, n = tall ? 6 : 4;
+      for (let i = 0; i < n; i++) {
+        const x0 = (r(i) - 0.5) * (tall ? 7 : 5), h = (tall ? 6.5 : 3.5) + r(i + 10) * (tall ? 3.5 : 2);
+        blade(x0, h, 0.55, i % 3 === 0 ? g.dk : i % 3 === 1 ? g.md : g.lt, sheen ? tipC : null, r(i + 20) * 0.4);
+      }
+      if (tall && r(40) > 0.5) head((r(41) - 0.5) * 4, 10 + r(43) * 2, "#c8b46a", 0.7);
+      if (kind === 2) {
+        const pal = [["#e83a3a", "#ffd0c0"], ["#f6f2e8", "#f4d04a"], ["#9a74d8", "#d8c8f8"], ["#5a8ae8", "#c8dcff"], ["#f6cc3a", "#fff2a8"]];
+        const n2 = 2 + ((r(50) * 3) | 0);
+        for (let i = 0; i < n2; i++) { const p = pal[(r(51 + i) * pal.length) | 0]; const x0 = (r(60 + i) - 0.5) * 8, h = 6 + r(70 + i) * 4;
+          head(x0, h, p[0], 1.35); c.fillStyle = p[1]; c.beginPath(); c.ellipse(x0 + bend * 0.95 - 0.35, -h - 0.35, 0.5, 0.45, 0, 0, 6.2832); c.fill(); }
+      }
+    } else if (kind === 3) {                                  // fern: arched fronds with leaflets
+      for (let i = 0; i < 5; i++) {
+        const a = -2.6 + i * 0.52 + (r(i) - 0.5) * 0.2, L = 6 + r(i + 5) * 3;
+        const ex = Math.cos(a) * L + bend * (0.6 + 0.3 * Math.abs(Math.sin(a))), ey = Math.sin(a) * L * 0.75;
+        c.strokeStyle = g.dk; c.lineWidth = 0.7; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(ex * 0.45, ey - 2.4, ex, ey); c.stroke();
+        for (let j = 1; j < 5; j++) { const f = j / 5, px2 = ex * f, py2 = ey * f - 2.4 * 4 * f * (1 - f) * 0.5;
+          c.fillStyle = j & 1 ? g.md : g.lt; c.beginPath(); c.ellipse(px2, py2, 1.2 * (1 - f * 0.5), 0.55, a + 1.2, 0, 6.2832); c.fill(); }
+      }
+    } else if (kind === 4) {                                  // dark forest: dead grass and thorn shoots
+      for (let i = 0; i < 5; i++) blade((r(i) - 0.5) * 7, 4 + r(i + 10) * 4, 0.6, i & 1 ? "#4a4632" : "#3a3a2a", sheen ? "#6a6648" : null, 0.2);
+      c.strokeStyle = "#2e261c"; c.lineWidth = 0.7; c.beginPath(); c.moveTo(1, 0); c.quadraticCurveTo(2 + bend * 0.3, -4, 3 + bend, -8); c.stroke();
+    } else if (kind === 5) {                                  // dune grass: long pale blades
+      for (let i = 0; i < 6; i++) blade((r(i) - 0.5) * 7, 6 + r(i + 10) * 5, 0.6, i & 1 ? "#a8a660" : "#c4be78", sheen ? "#ece2a4" : null, 0.5);
+    } else if (kind === 6) {                                  // reeds with cattail heads
+      for (let i = 0; i < 4; i++) {
+        const x0 = (r(i) - 0.5) * 7, h = 11 + r(i + 10) * 5, hx = x0 + bend * 0.9;
+        blade(x0, h, 0.55, i & 1 ? "#5c7a3a" : "#7a9a48", null, 0);
+        if (r(i + 20) > 0.4) { c.fillStyle = "#6a4426"; c.beginPath(); c.ellipse(hx, -h + 2.2, 0.85, 2, bend * 0.05, 0, 6.2832); c.fill(); }
+      }
+    } else if (kind === 7) {                                  // a lily pad (no lean: it floats)
+      c.fillStyle = "#3e7a3a"; c.beginPath(); c.ellipse(0, 0, 4.2, 2.1, 0, 0.35, 6.0); c.lineTo(0, 0); c.closePath(); c.fill();
+      c.fillStyle = "#5e9a48"; c.beginPath(); c.ellipse(-0.8, -0.4, 2.4, 1.1, 0, 0, 6.2832); c.fill();
+      if (r(9) > 0.5) { c.fillStyle = "#f4b8d0"; c.beginPath(); c.ellipse(1.4, -1, 1.2, 0.9, 0, 0, 6.2832); c.fill(); c.fillStyle = "#f8e88a"; c.fillRect(1.1, -1.3, 0.6, 0.6); }
+    }
+  };
+}
+function pbTuftSprite(kind, v, k, b, px) {
+  const kk = kind === 7 ? 0 : k;
+  return pbSprite("tuft|" + kind + "|" + v + "|" + kk + "|" + b, px, PB_TUFT_BOX, pbTuftDraw(kind, v, kk, b), { finish: false });
+}
+/* the tile keys under base pieces, rebuilt once a frame (pieces come and go) */
+const pbBaseTiles = new Set();
+function pbCollectBaseTiles() {
+  pbBaseTiles.clear();
+  for (const p of basePieces.values()) { const x = Math.floor(p.x), y = Math.floor(p.y);
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) pbBaseTiles.add((y + oy) * N + (x + ox)); }
+}
+/* the live tuft pass: render() calls it where the v8 proximity tufts used to be */
+function pbDrawTufts(minX, maxX, minY, maxY, w, h) {
+  if (inInterior() || !FORGE_ON || !pbForgeOk) return 0;
+  const px = pbPx();
+  pbCollectBaseTiles();
+  const c0x = Math.floor(minX / PB_TUFT_CHUNK), c1x = Math.floor(maxX / PB_TUFT_CHUNK);
+  const c0y = Math.floor(minY / PB_TUFT_CHUNK), c1y = Math.floor(maxY / PB_TUFT_CHUNK);
+  let builds = 0, n = 0;
+  const mx = me ? me.x : -999, my = me ? me.y : -999;
+  camOffset();
+  const ox = camOX, oy = camOY;
+  const smooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
+    const key = cx * 65536 + cy;
+    let L = pbTuftLists.get(key);
+    if (!L) {
+      if (builds >= PB_TUFT_BUILDS_PER_FRAME) continue;
+      builds++; L = pbBuildTufts(cx, cy); pbTuftLists.set(key, L);
+      if (pbTuftLists.size > PB_TUFT_LISTS_MAX) pbTuftLists.delete(pbTuftLists.keys().next().value);
+    }
+    for (let i = 0; i < L.length; i += 6) {
+      const x = L[i], y = L[i + 1];
+      if (x < minX - 1 || x > maxX + 1 || y < minY - 1 || y > maxY + 1) continue;
+      const sx = ox + (x - y) * IW2, sy = oy + (x + y) * IH2 - L[i + 2];
+      if (sx < -20 || sx > w + 20 || sy < -10 || sy > h + 30) continue;
+      if (pbBaseTiles.size && pbBaseTiles.has(Math.floor(y) * N + Math.floor(x))) continue;
+      const kind = L[i + 3];
+      let lean = windLean(x, y);
+      const ddx = x - mx, ddy = y - my, d2 = ddx * ddx + ddy * ddy;
+      if (d2 < 2.25) { const prox = 1 - Math.sqrt(d2) / 1.5; lean += (ddx - ddy >= 0 ? 1 : -1) * prox * 1.4; }   // wading parts the grass
+      const e = pbTuftSprite(kind, L[i + 4], pbLeanFrame(lean), L[i + 5], px);
+      if (!e) continue;
+      pbDraw(ctx, e, sx, sy);
+      n++;
+    }
+  }
+  ctx.imageSmoothingEnabled = smooth;
+  pbStats.tufts = n;
+  return n;
+}
+
+/* ---------------------------------------------------------------------
+   TREES — the same trees in the same places (placement and density are
+   owner-locked), drawn as forged pixel trees: lobed oaks with light on
+   the sun side, white birches, tiered pines, and the Dark Forest's
+   gnarled black trees with a faint glow in their knots. Five lean frames
+   per tree; the canopy BENDS (offset grows with height, the trunk base
+   never moves) and takes its frame from the same windLean as the grass,
+   so a gust visibly passes from tree to tree.
+   --------------------------------------------------------------------- */
+const PB_TREE_STIFF = 0.75;            // TUNABLE: a tree leans this share of what the grass does
+function pbTreeKind(f, b) {
+  const wide = hash2(f.tx, f.ty, 427) > 0.62, alt = hash2(f.tx, f.ty, 425);
+  if (b === B.PLAINS) return wide ? "oak" : alt > 0.72 ? "birch" : "elm";
+  if (b === B.MEADOW) return wide ? "oak" : alt > 0.4 ? "birch" : "elm";
+  if (b === B.FOREST) return wide ? "broad" : "pine";
+  if (b === B.DARKFOREST) return wide ? "gnarl" : "darkpine";
+  return null;
+}
+function pbTreeSize(f) { return f.h < 0.45 ? 0 : f.h < 0.75 ? 1 : 2; }
+const PB_TREE_VARIANTS = 2;            // looks per kind and size (x 5 lean frames)
+const PB_TREE_SCALE = [0.86, 1.08, 1.32];
+function pbTreeBox(kind, s) {
+  const tall = kind === "pine" || kind === "darkpine" || kind === "birch";
+  return { l: -24 * s, r: 24 * s, t: -(tall ? 52 : 44) * s, b: 4 * s };
+}
+function pbTreeDraw(kind, s, v, k) {
+  return (c) => {
+    const r = (q) => hash2(v * 13 + kind.length, q, 2207);
+    const lean = k * 1.25 * s;                       // apex offset in logical px at this frame
+    const at = (fy) => lean * Math.pow(Math.max(0, fy), 1.35);
+    const ell = (col, x, y, rx, ry) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 6.2832); c.fill(); };
+    const poly = (col, pts) => { c.fillStyle = col; c.beginPath(); c.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.closePath(); c.fill(); };
+    const trunk = (th, w0, w1, col, lit, dk, top) => {
+      const tl = at(top);
+      poly(col, [-w0, 0, w0, 0, w1 + tl, -th, -w1 + tl, -th]);
+      poly(lit, [-w0, 0, -w0 * 0.2, 0, -w1 * 0.2 + tl, -th, -w1 + tl, -th]);
+      poly(dk, [w0 * 0.5, 0, w0, 0, w1 + tl, -th, w1 * 0.55 + tl, -th]);
+      ell(dk, 0, 0.2, w0 * 1.5, w0 * 0.45);           // root flare
+    };
+    /* a lobed canopy: every lobe drawn dark, then mid offset up-left, then lit smaller further up-left */
+    const canopy = (cy0, hw, hh, n, cols, airy) => {
+      const lobes = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.2832 + r(i) * 0.8, rr = 0.35 + r(i + 20) * 0.6;
+        const lx = Math.cos(a) * hw * rr * 0.75, ly = cy0 + Math.sin(a) * hh * rr * 0.6;
+        const fy = Math.min(1, Math.max(0, (-ly - (-cy0 - hh)) / (hh * 2) ));
+        lobes.push([lx + at(1 - fy * 0.7 + 0.15), ly, (airy ? 4.2 : 5.4) * s * (0.8 + r(i + 40) * 0.45)]);
+      }
+      lobes.push([at(0.8), cy0 - hh * 0.25, (airy ? 5 : 6.6) * s]);
+      for (const L of lobes) ell(cols[0], L[0] + 0.6 * s, L[1] + 0.7 * s, L[2], L[2] * 0.88);
+      for (const L of lobes) ell(cols[1], L[0] - 0.2 * s, L[1] - 0.3 * s, L[2] * 0.86, L[2] * 0.76);
+      for (const L of lobes) ell(cols[2], L[0] - L[2] * 0.32, L[1] - L[2] * 0.36, L[2] * 0.5, L[2] * 0.42);
+      for (let i = 0; i < 9; i++) { const L = lobes[(r(i + 60) * lobes.length) | 0]; ell(cols[3], L[0] - L[2] * 0.4 + r(i + 70) * 2, L[1] - L[2] * 0.5 + r(i + 80) * 2, 0.7 * s, 0.6 * s); }
+      if (!airy) for (let i = 0; i < 5; i++) { const L = lobes[(r(i + 90) * lobes.length) | 0]; ell(cols[0], L[0] + L[2] * 0.35, L[1] + L[2] * 0.3, 0.9 * s, 0.7 * s); }
+    };
+    if (kind === "oak" || kind === "elm" || kind === "broad") {
+      const th = (kind === "elm" ? 13 : 10) * s;
+      trunk(th + 3 * s, 2.3 * s, 1.5 * s, "#6b4a2c", "#87603a", "#4a3220", 0.15);
+      if (kind !== "elm") poly("#5c3e24", [at(0.2) - 1 * s, -th + 1 * s, at(0.3) - 6 * s, -th - 3 * s, at(0.3) - 5.4 * s, -th - 4 * s, at(0.2), -th - 1 * s]);
+      const cols = kind === "broad" ? ["#2f5422", "#447a30", "#5f9644", "#86b65c"] : kind === "elm" ? ["#3c6428", "#4f8038", "#6aa04a", "#94c46a"] : ["#3a6226", "#507f36", "#6c9e48", "#9cc86c"];
+      if (kind === "elm") canopy(-th - 11 * s, 9 * s, 12 * s, 9, cols, false);
+      else canopy(-th - 9 * s, 14 * s, 9 * s, 10, cols, false);
+    } else if (kind === "birch") {
+      const th = 15 * s;
+      trunk(th + 8 * s, 1.5 * s, 1 * s, "#e6e2d6", "#f6f4ec", "#b8b2a2", 0.25);
+      for (let i = 0; i < 5; i++) { const y = -2 * s - r(i) * (th + 4 * s); poly("#3a3632", [-1.5 * s + at(-y / (th + 8 * s) * 0.25), y, 0.4 * s + at(-y / (th + 8 * s) * 0.25), y - 0.6 * s, 0.4 * s, y + 0.2, -1.5 * s, y + 0.5]); }
+      canopy(-th - 9 * s, 8 * s, 11 * s, 8, ["#5a8a3a", "#7fae52", "#a2cc6e", "#cce49a"], true);
+    } else if (kind === "pine" || kind === "darkpine") {
+      const dark = kind === "darkpine";
+      trunk(7 * s, 1.6 * s, 1.2 * s, dark ? "#3e2c1c" : "#5c4028", dark ? "#4e3a26" : "#74522f", dark ? "#2a1c12" : "#3e2a18", 0.05);
+      const cols = dark ? ["#132a14", "#1d3a1c", "#2c4c28", "#3e6236"] : ["#25462a", "#2f5a32", "#45784a", "#6a9c62"];
+      const tiers = 4, H = 40 * s, base = -5 * s;
+      for (let i = 0; i < tiers; i++) {
+        const f0 = i / tiers, f1 = (i + 1.35) / tiers;
+        const yb = base - H * f0 * 0.85, yt = base - H * Math.min(1, f1);
+        const hw = (11 - i * 2.2) * s * (dark ? 1.08 : 1);
+        const lb = at(f0 * 0.9), lt2 = at(Math.min(1, f1));
+        const jag = dark ? 2.2 * s : 0.8 * s;
+        poly(cols[0], [lb - hw, yb + 1.2 * s, lb - hw * 0.55, yb + (dark ? jag : 0), lb, yb + 2 * s, lb + hw * 0.55, yb + (dark ? jag : 0), lb + hw, yb + 1.2 * s, lt2, yt]);
+        poly(cols[1], [lb - hw * 0.92, yb + 0.6 * s, lb - hw * 0.3, yb + 0.2 * s, lt2, yt]);
+        poly(cols[2], [lb - hw * 0.8, yb - 0.2 * s, lb - hw * 0.5, yb - 0.6 * s, lt2 - 0.4 * s, yt + 1.2 * s]);
+        ell(cols[3], lb - hw * 0.45 + (lt2 - lb) * 0.5, (yb + yt) * 0.5 + 1 * s, 0.9 * s, 0.6 * s);
+      }
+      if (dark && r(5) > 0.4) ell("#9fe8c4", at(0.4) + 1.5 * s, base - H * 0.32, 0.7 * s, 0.6 * s);   // a faint knot-glow
+    } else if (kind === "gnarl") {
+      const th = 14 * s;
+      const tl = at(0.4);
+      poly("#3a2818", [-3 * s, 0, 3 * s, 0, 1.8 * s + tl, -th * 0.5, 2.6 * s + tl * 1.6, -th, -0.4 * s + tl * 1.6, -th - 1 * s, -1.2 * s + tl, -th * 0.5]);
+      poly("#4e3826", [-3 * s, 0, -1 * s, 0, -0.6 * s + tl, -th * 0.5, -0.4 * s + tl * 1.6, -th - 1 * s, -1.2 * s + tl, -th * 0.5]);
+      c.strokeStyle = "#2e2014"; c.lineWidth = 1.1 * s; c.beginPath();
+      c.moveTo(tl * 1.4, -th * 0.8); c.quadraticCurveTo(-7 * s + at(0.6), -th - 2 * s, -11 * s + at(0.8), -th - 1 * s);
+      c.moveTo(tl * 1.5, -th * 0.9); c.quadraticCurveTo(7 * s + at(0.7), -th - 5 * s, 12 * s + at(0.9), -th - 2 * s);
+      c.stroke();
+      canopy(-th - 7 * s, 13 * s, 7 * s, 9, ["#14261a", "#20381f", "#2f4a2a", "#4a6a3a"], false);
+      for (let i = 0; i < 4; i++) { const x = (r(i + 3) - 0.5) * 20 * s + at(0.7), y = -th - 4 * s + r(i + 7) * 6 * s;   // drooping moss
+        poly("#4a5a3a", [x - 0.5 * s, y, x + 0.5 * s, y, x + 0.3 * s, y + 4 * s + r(i + 11) * 3 * s, x - 0.3 * s, y + 4 * s]); }
+      if (r(9) > 0.3) ell("#9fe8c4", -0.6 * s + tl, -th * 0.55, 0.8 * s, 0.7 * s);
+      if (r(10) > 0.6) ell("#9fe8c4", 1.2 * s + tl, -th * 0.3, 0.6 * s, 0.5 * s);
+    }
+  };
+}
+function pbTreeSprite(kind, sb, v, k, px, peek) {
+  const s = PB_TREE_SCALE[sb];
+  return pbSprite("tree|" + kind + "|" + sb + "|" + v + "|" + k, px, pbTreeBox(kind, s), pbTreeDraw(kind, s, v, k), { tree: true, peek: !!peek });
+}
+/* render()'s tree dispatch calls this first; false means "draw it the old way" */
+function pbDrawTree(f, t) {
+  const b = biomeAt(f.tx, f.ty);
+  if (!pbOn(b)) return false;
+  const kind = pbTreeKind(f, b);
+  if (!kind) return false;
+  const px = pbPx(), sb = pbTreeSize(f), v = (hash2(f.tx, f.ty, 421) * PB_TREE_VARIANTS) | 0;
+  const k = pbLeanFrame(windLean(f.x, f.y) * PB_TREE_STIFF);
+  /* the upright frame first (one bake makes the tree forged at all), then
+     the wanted lean; until that is baked, the nearest lean already baked */
+  let e = pbTreeSprite(kind, sb, v, k, px, true);
+  if (!e && k !== 0) {
+    const up = pbTreeSprite(kind, sb, v, 0, px, false);
+    if (up) {
+      e = pbTreeSprite(kind, sb, v, k, px, false);
+      if (!e) { const k1 = k > 0 ? k - 1 : k + 1; e = (k1 !== 0 && pbTreeSprite(kind, sb, v, k1, px, true)) || up; }
+    }
+  } else if (!e) e = pbTreeSprite(kind, sb, v, 0, px, false);
+  if (!e) { pbStats.treeFallbacks++; return false; }
+  const z = groundZ(f.x, f.y);
+  const [sx, sy] = worldToScreen(f.x, f.y, z);
+  const s = PB_TREE_SCALE[sb];
+  const tall = kind === "pine" || kind === "darkpine" || kind === "birch";
+  drawShadow(sx, sy, (tall ? 14 : 22) * s, (tall ? 46 : 36) * s);
+  const hw = e.W * e.px * 0.5;
+  if (occProbe !== null && occProbe.armed && !occProbe.hit) occTest(sx - hw - 2, sy - e.ay * e.px - 2, sx + hw + 2, sy + 2);
+  pbDraw(ctx, e, sx, sy);
+  pbStats.trees++;
+  return true;
+}
+
+
+/* ---------------------------------------------------------------------
+   DECOR — the same bushes, flower clumps, wildflower patches and pebbles
+   in the same places (decor density is owner-locked), forged, and the
+   ones that grow lean with the wind like the grass around them.
+   --------------------------------------------------------------------- */
+const PB_DECOR_KINDS = new Set(["bush", "flowers", "wildflowers", "pebble"]);
+const PB_BLOOMS = [["#e8e0a0", "#fff6c8"], ["#e0a8c8", "#f8d4e6"], ["#f0f0f0", "#ffffff"], ["#e8b64c", "#ffe08a"], ["#d8544a", "#ff9a86"], ["#8e78d8", "#c8b8f4"]];
+function pbDecorDraw(kind, v, k) {
+  return (c) => {
+    const r = (q) => hash2(v * 7 + kind.length, q, 2311);
+    const bend = k * 1.1;
+    const ell = (col, x, y, rx, ry) => { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 6.2832); c.fill(); };
+    const stem = (x, h, col) => { c.strokeStyle = "#4e7d38"; c.lineWidth = 0.7; c.beginPath(); c.moveTo(x, 0); c.quadraticCurveTo(x + bend * 0.2, -h * 0.5, x + bend, -h); c.stroke();
+      ell(col[0], x + bend, -h, 1.5, 1.3); ell(col[1], x + bend - 0.45, -h - 0.4, 0.6, 0.5); };
+    if (kind === "bush") {
+      const R = v < 3 ? 5.2 : 6.6, lobes = [];
+      for (let i = 0; i < 7; i++) { const a = i / 7 * 6.2832 + r(i), rr = 0.3 + r(i + 9) * 0.6;
+        lobes.push([Math.cos(a) * R * rr + bend * (0.5 + 0.5 * Math.max(0, -Math.sin(a))), -R * 0.75 + Math.sin(a) * R * 0.45 * rr, R * (0.45 + r(i + 20) * 0.25)]); }
+      lobes.push([bend * 0.7, -R * 0.95, R * 0.55]);
+      for (const L of lobes) ell("#3f6e2c", L[0] + 0.5, L[1] + 0.6, L[2], L[2] * 0.85);
+      for (const L of lobes) ell("#558c3c", L[0] - 0.2, L[1] - 0.3, L[2] * 0.85, L[2] * 0.72);
+      for (const L of lobes) ell("#72aa52", L[0] - L[2] * 0.3, L[1] - L[2] * 0.35, L[2] * 0.48, L[2] * 0.4);
+      if (r(40) > 0.55) for (let i = 0; i < 4; i++) { const L = lobes[(r(41 + i) * lobes.length) | 0]; ell(r(50) > 0.5 ? "#d84a4a" : "#f2f0e6", L[0] + (r(45 + i) - 0.5) * 3, L[1] + (r(55 + i) - 0.5) * 2, 0.75, 0.7); }
+    } else if (kind === "flowers" || kind === "wildflowers") {
+      const wide = kind === "wildflowers", n = wide ? 9 : 3;
+      for (let i = 0; i < 4; i++) { c.fillStyle = i & 1 ? "#4e7d38" : "#5f9444"; c.beginPath(); const x = (r(i + 80) - 0.5) * (wide ? 18 : 7);
+        c.moveTo(x - 0.8, 0); c.lineTo(x + bend * 0.6, -3 - r(i + 84) * 2); c.lineTo(x + 0.8, 0); c.closePath(); c.fill(); }
+      for (let i = 0; i < n; i++) stem((r(i) - 0.5) * (wide ? 22 : 9), (wide ? 4 : 3) + r(i + 10) * 3, PB_BLOOMS[(r(i + 20) * PB_BLOOMS.length) | 0]);
+    } else if (kind === "pebble") {
+      ell("#6e675a", 0.5, 0.5, 3.4, 1.9); ell("#a89c86", 0, -0.4, 3, 1.7); ell("#c6bba4", -0.9, -1, 1.4, 0.8); ell("#8f8574", 2.6, 0.6, 1.3, 0.8);
+    }
+  };
+}
+function pbDrawDecor(d, t) {
+  if (!PB_DECOR_KINDS.has(d.kind)) return false;
+  const tx = Math.floor(d.x), ty = Math.floor(d.y), b = biomeAt(tx, ty);
+  if (!pbOn(b)) return false;
+  const v = (d.h * 997 | 0) % 6;
+  const k = d.kind === "pebble" ? 0 : d.kind === "bush" ? Math.max(-1, Math.min(1, pbLeanFrame(windLean(d.x, d.y) * 0.6))) : pbLeanFrame(windLean(d.x, d.y));
+  const box = d.kind === "wildflowers" ? { l: -14, r: 14, t: -11, b: 3 } : d.kind === "bush" ? { l: -11, r: 11, t: -14, b: 3 } : { l: -8, r: 8, t: -10, b: 3 };
+  const key = "decor|" + d.kind + "|" + v + "|" + k, px = pbPx();
+  let e = pbSprite(key, px, box, pbDecorDraw(d.kind, v, k), d.kind === "bush" || d.kind === "pebble" ? undefined : { finish: false });
+  if (!e && k !== 0) e = pbSprite("decor|" + d.kind + "|" + v + "|0", px, box, pbDecorDraw(d.kind, v, 0), d.kind === "bush" || d.kind === "pebble" ? undefined : { finish: false });
+  if (!e) return false;
+  const [sx, sy] = worldToScreen(d.x, d.y, groundZ(d.x, d.y));
+  if (d.kind === "bush") { ctx.fillStyle = `rgba(20,32,44,${SUN.alpha * 0.7})`; ctx.beginPath(); ctx.ellipse(sx + 2 + SUN.dx * 2, sy + 1, 6.5, 2.4, 0, 0, 6.2832); ctx.fill(); }
+  pbDraw(ctx, e, sx, sy);
+  return true;
+}
+
+/* ---------------------------------------------------------------------
+   HARNESS
+   --------------------------------------------------------------------- */
+function debugPbInfo() {
+  return { PIXEL_BIOMES: Object.assign({}, PIXEL_BIOMES), WIND: Object.assign({}, WIND), stats: Object.assign({}, pbStats),
+           WIND_GUST_LEN, WIND_GUST_SPEED, WIND_WEATHER: Object.assign({}, WIND_WEATHER), WIND_AMP: Object.assign({}, WIND_AMP),
+           PB_TEX, PB_TREE_STIFF, PB_LEAN_GAIN, PB_FORCE_PER_FRAME, tuftLists: pbTuftLists.size, texCached: pbTexCache.size,
+           forgeCacheSize: forgeCache.size, forgeCachePx, FORGE_CACHE_MAX, FORGE_CACHE_PX, FORGE_ON, PB_TEX_ON, pbForgeOk,
+           PB_BAKES_PER_FRAME, PB_MS_PER_FRAME, PB_TREE_BAKES_PER_FRAME, PB_TREE_MS_PER_FRAME };
+}
+function debugSetPb(patch) {
+  patch = patch || {};
+  let reset = false;
+  if (patch.biomes) for (const k in patch.biomes) if (k in PIXEL_BIOMES) { PIXEL_BIOMES[k] = !!patch.biomes[k]; reset = true; }
+  if ("tex" in patch) { PB_TEX_ON = !!patch.tex; reset = true; }
+  if (reset) { groundCacheReset(); pbTuftLists.clear(); }
+  return debugPbInfo();
+}
+/* pure wind probe: the lean at (x, y) at world-clock ms under a weather kind and setting */
+function debugWindAt(x, y, ms, kind, mode) {
+  const was = SETTINGS.wind;
+  if (mode !== undefined) SETTINGS.wind = mode;
+  try { windFrame(ms, kind || "clear"); return { lean: windLean(x, y), gust: windGust(x, y), frame: pbLeanFrame(windLean(x, y)), W: Object.assign({}, WIND) }; }
+  finally { SETTINGS.wind = was; windFrame(Date.now(), curWeather); }
+}
+
+/*@@S4_LIFE@@*/
+/* =====================================================================
+   Living World S4 — SMALL LIFE (README "Session 4 design")
+   Seven kinds of ambient animal that never fight and never need a hit
+   box: deer at dawn and dusk, crabs on the tideline, crows in the Dark
+   Forest, gulls over the coast, fish shadows under the water,
+   dragonflies over the shallows, bees over the meadow.
+
+   Deterministic and network-free. The world is cut into PB_LIFE_CELL-tile
+   cells; each cell, in each PB_LIFE_WIN-second window of the WORLD clock
+   (Date.now()/1000 - worldEpoch, with a hashed phase per cell so the
+   cells do not all turn over at once), rolls a few "trials". A trial picks
+   a hashed tile, reads the biome there and the time of day, and may seed
+   one small group of creatures with a path that is a pure function of
+   the time inside the window. Two clients that agree on the clock agree
+   on every animal. Only a SCARE is local: a deer's bolt, a fish's dart
+   and a crow's lift-off live in one small Map keyed by creature id, each
+   entry decaying on its own and the Map capped.
+
+   Drawing: ground animals are depth-sorted entities (kind "pblife"),
+   fish are drawn right after the water pass, and everything that flies
+   (gulls, lifted crows, dragonflies, bees) is drawn after the particles
+   and the bird flocks. All sprites are forged through pbSprite from small
+   ASCII pixel grids authored on a 0.625 logical px art pixel (the 1.6x
+   default), so a creature keeps the same SIZE at any zoom and gets the
+   forge's own-hue outline and top-left light for free. Flat fills only.
+
+   Rules kept: no gradients; no network; Reduce motion draws none and
+   clears the scares; an interior draws none; a biome switched off in
+   PIXEL_BIOMES gets none of it (every plan and every frame ask pbOn);
+   at most PB_LIFE_CAP creatures a frame, the nearest to the camera first;
+   no allocation per frame in the cell loops (candidates are pooled, the
+   only objects made are a scare entry when a scare begins and a plan
+   once per cell per window).
+   ===================================================================== */
+const PB_LIFE_CAP = 24;              // TUNABLE: creatures drawn a frame, all kinds together
+const PB_LIFE_CELL = 12;             // tiles a side
+const PB_LIFE_WIN = 48;              // s of world clock a plan lives
+const PB_LIFE_FADE = 2.4;            // s to fade in and out at the ends of a window
+const PB_LIFE_SEARCH = 10;           // hashed tiles tried in a cell to find a kind's habitat
+const PB_LIFE_MAXG = 3;              // groups per cell and window
+const PB_LIFE_PLANS_MAX = 480;       // plans kept
+const PB_LIFE_BUILDS = 6;            // plans built in one frame (the rest appear a frame later)
+const PB_LIFE_CAND_MAX = 120;        // candidates before the cap
+const PB_LIFE_LOCAL_MAX = 96;        // scare entries kept
+const PB_LIFE_U = 0.625;             // logical px of one authored art pixel
+const PB_LIFE_DEER = 0, PB_LIFE_CRAB = 1, PB_LIFE_CROW = 2, PB_LIFE_GULL = 3, PB_LIFE_FISH = 4, PB_LIFE_DRAGON = 5, PB_LIFE_BEE = 6;
+const PB_LIFE_NAMES = ["deer", "crab", "crow", "gull", "fish", "dragonfly", "bee"];
+/* chance a cell that has a kind's habitat seeds a group of it in one window, at the best hour (a second group in the
+   same cell follows at a third of that). deer, crab, crow, gull, fish, dragonfly, bee */
+const PB_LIFE_P = [0.66, 0.62, 0.85, 0.34, 0.5, 0.4, 0.55];
+const PB_LIFE_DEER_FLEE = 4.0, PB_LIFE_DEER_CLEAR = 8.0;     // tiles: the bolt starts inside the first, ends outside the second
+const PB_LIFE_CROW_SCARE = 3.0;                              // tiles: a crow lifts off inside this
+const PB_LIFE_FISH_SCARE = 3.0, PB_LIFE_FISH_CLEAR = 5.5;    // tiles
+/* the scare timelines (s) */
+const PB_LIFE_CROW_OUT = 5.5, PB_LIFE_CROW_GONE = 12, PB_LIFE_CROW_BACK = 18;
+
+/* ---------------------------------------------------------------------
+   PIXEL GRIDS. A sprite is a little ASCII grid; '.' is empty. Authored
+   facing RIGHT; the left-facing sprite is the same grid mirrored about
+   the anchor. ax/ay are the anchor on the grid's pixel boundaries (the
+   ground point under the creature).
+   --------------------------------------------------------------------- */
+function pbLifeGrid(w, h, ax, ay) {
+  const r = [];
+  for (let y = 0; y < h; y++) r.push(new Array(w).fill("."));
+  return { w, h, ax, ay, r };
+}
+function pbLifePut(g, x, y, ch) { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < g.w && y < g.h) g.r[y][x] = ch; }
+function pbLifeRect(g, x, y, w, h, ch) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) pbLifePut(g, x + i, y + j, ch); }
+function pbLifeLine(g, x0, y0, x1, y1, ch) {
+  x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx + dy;
+  for (let n = 0; n < 200; n++) {
+    pbLifePut(g, x0, y0, ch);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+/* a line `th` pixels thick (sideways), for necks */
+function pbLifeThick(g, x0, y0, x1, y1, th, ch) { for (let i = 0; i < th; i++) pbLifeLine(g, x0 + i, y0, x1 + i, y1, ch); }
+function pbLifeEll(g, cx, cy, rx, ry, ch) {
+  for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+    const a = (x + 0.5 - cx) / rx, b = (y + 0.5 - cy) / ry;
+    if (a * a + b * b <= 1) g.r[y][x] = ch;
+  }
+}
+function pbLifeStamp(g, x, y, rows) {
+  for (let j = 0; j < rows.length; j++) { const s = rows[j]; for (let i = 0; i < s.length; i++) if (s[i] !== "." && s[i] !== " ") pbLifePut(g, x + i, y + j, s[i]); }
+}
+/* paint a grid into c: one fillRect per horizontal run, art px = U logical px */
+function pbLifeBlit(c, g, pal, flip) {
+  const U = PB_LIFE_U, ax = flip ? g.w - g.ax : g.ax;
+  for (let y = 0; y < g.h; y++) {
+    const row = g.r[y];
+    let x = 0;
+    while (x < g.w) {
+      const ch = row[x];
+      if (ch === ".") { x++; continue; }
+      let x2 = x + 1;
+      while (x2 < g.w && row[x2] === ch) x2++;
+      c.fillStyle = pal[ch] || "#ff00ff";
+      c.fillRect((flip ? g.w - x2 - ax : x - ax) * U, (y - g.ay) * U, (x2 - x) * U, U);
+      x = x2;
+    }
+  }
+}
+
+/* ---- palettes (each hue is the biome's own, moved in value; none is black) ---- */
+const PB_LIFE_PAL = {
+  deer: { B: "#b98b5c", L: "#d6ac7a", D: "#976c43", F: "#85603d", W: "#eddfc7", K: "#2e231a", H: "#4a382b", T: "#f8f5ec", E: "#d6a48c", A: "#cbb680", a: "#8f7c54" },
+  crab: { R: "#d9553a", S: "#b23f2a", L: "#f08a5c", K: "#2a1c18", C: "#e5663f", l: "#c24a30" },
+  crow: { K: "#2b2933", S: "#4d6196", B: "#5b4f46", L: "#4a3a30", G: "#6a6a78", H: "#38363f" },
+  gull: { W: "#f6f6f2", G: "#a9b1bb", g: "#cfd4da", D: "#4b525e", Y: "#e8b43a", K: "#2b2933" },
+  dragon: { H: "#2f6fb8", E: "#1f4c8a", T: "#2aa7b5", B: "#3d78d6", b: "#2a5fb0", P: "#e6f7fa", p: "#bfe4ec" },
+};
+
+/* ---- DEER: ~28 art px nose to tail (~17 logical px), a small pony's size ---- */
+function pbLifeDeerGrid(fr, buck) {
+  const g = pbLifeGrid(36, 38, 13, 35);
+  const by = (fr === 5 ? -2 : 0) + 2;           // the leap lifts the whole body; the +2 sets the leg length
+  const LEG = [
+    [[0, 0], [0, 0], [0, 0], [0, 0]],            // 0 stand
+    [[0, 0], [0, 0], [0, 0], [0, 0]],            // 1 graze
+    [[-3, 0], [2, 1], [3, 1], [-2, 0]],          // 2 walk 1
+    [[0, 2], [0, 0], [0, 2], [0, 0]],            // 3 walk 2 (passing)
+    [[2, 1], [-3, 0], [-3, 0], [3, 1]],          // 4 walk 3
+    [[-6, 3], [-4, 4], [6, 3], [4, 4]],          // 5 leap
+  ][fr];
+  const leg = (hx, spec, ch, hind, thick) => {
+    const hy = 21 + by, fy = 34 - spec[1], fx = hx + spec[0];
+    const kx = hx + (hind ? -1 : 0) + Math.round(spec[0] * 0.4), ky = hy + 5;
+    pbLifeLine(g, hx, hy, kx, ky, ch); if (thick) pbLifeLine(g, hx + 1, hy, kx + 1, ky - 1, ch);
+    pbLifeLine(g, kx, ky, fx, fy - 1, ch);
+    pbLifePut(g, fx, fy, "H"); pbLifePut(g, fx + 1, fy, "H");
+    if (fy - 1 > ky) pbLifePut(g, fx, fy - 1, ch);
+  };
+  leg(12, LEG[1], "F", true, false);  leg(14, LEG[3], "F", false, false);       // far legs, behind the body
+  /* the body */
+  const top = [], bot = [];
+  for (let x = 0; x < g.w; x++) { top[x] = -1; bot[x] = -1; }
+  for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+    const a = (x + 0.5 - 13) / 8, b = (y + 0.5 - (19.2 + by)) / 3.7;
+    if (a * a + b * b <= 1) { g.r[y][x] = "B"; if (top[x] < 0) top[x] = y; bot[x] = y; }
+  }
+  for (let x = 0; x < g.w; x++) {
+    if (top[x] < 0) continue;
+    g.r[top[x]][x] = "L";
+    if (x >= 9 && x <= 19) { g.r[bot[x]][x] = "W"; if (bot[x] - top[x] > 3) g.r[bot[x] - 1][x] = "W"; }
+    else g.r[bot[x]][x] = "D";
+  }
+  pbLifeStamp(g, 7, 18 + by, ["D", "DD", ".D"]);                    // haunch shade
+  leg(8, LEG[0], "B", true, true);  leg(17, LEG[2], "B", false, true);          // near legs, over the body
+  /* tail */
+  if (fr === 5) { pbLifePut(g, 4, 14 + by, "T"); pbLifePut(g, 4, 15 + by, "T"); pbLifePut(g, 3, 13 + by, "T"); pbLifePut(g, 5, 16 + by, "B"); }
+  else if (fr === 1) { pbLifePut(g, 4, 16 + by, "T"); pbLifePut(g, 3, 15 + by, "T"); pbLifePut(g, 4, 17 + by, "T"); pbLifePut(g, 5, 16 + by, "B"); }
+  else { pbLifePut(g, 5, 17 + by, "T"); pbLifePut(g, 4, 18 + by, "T"); pbLifePut(g, 5, 18 + by, "T"); pbLifePut(g, 5, 16 + by, "B"); }
+  /* neck and head */
+  if (fr === 1) {                                                   // graze: head to the grass
+    pbLifeThick(g, 17, 18 + by, 21, 27, 3, "B");
+    for (let y = 22; y <= 27; y++) pbLifePut(g, 17 + Math.round((y - 18 - by) * 4 / (9 - by)) + 3, y, "W");
+    pbLifeRect(g, 21, 27, 4, 3, "B"); pbLifeRect(g, 23, 30, 3, 3, "B"); pbLifePut(g, 25, 32, "K"); pbLifePut(g, 24, 32, "W"); pbLifePut(g, 25, 31, "W");
+    pbLifePut(g, 23, 28, "K"); pbLifePut(g, 20, 26, "B"); pbLifePut(g, 20, 25, "B"); pbLifePut(g, 21, 26, "E");
+    if (buck) { pbLifeLine(g, 24, 27, 26, 24, "A"); pbLifeLine(g, 26, 24, 27, 21, "A"); pbLifePut(g, 25, 22, "A"); pbLifePut(g, 28, 24, "A"); }
+  } else {                                                          // head up, a little forward in the leap
+    const hx = fr === 5 ? 24 : 22, hy = 9 + by + (fr === 3 ? 1 : 0);
+    pbLifeThick(g, 17, 18 + by, hx - 1, hy + 2, 3, "B");
+    for (let y = hy + 3; y <= 17 + by; y++) pbLifePut(g, Math.round(hx + 1 - (y - hy) * 0.5) + 1, y, "W");
+    pbLifeRect(g, hx, hy, 4, 3, "B"); pbLifeRect(g, hx + 4, hy + 1, 2, 2, "B"); pbLifePut(g, hx + 5, hy + 1, "K"); pbLifePut(g, hx + 5, hy + 2, "W"); pbLifePut(g, hx + 4, hy + 2, "W");
+    pbLifePut(g, hx + 2, hy, "K");
+    pbLifePut(g, hx, hy - 1, "B"); pbLifePut(g, hx, hy - 2, "B"); pbLifePut(g, hx + 1, hy - 1, "E");
+    pbLifePut(g, hx - 1, hy - 1, "D");
+    if (buck) { pbLifeLine(g, hx + 2, hy - 1, hx + 2, hy - 4, "A"); pbLifeLine(g, hx + 2, hy - 4, hx + 4, hy - 6, "A"); pbLifePut(g, hx + 3, hy - 3, "A"); pbLifePut(g, hx + 1, hy - 5, "A"); pbLifeLine(g, hx + 1, hy - 1, hx, hy - 4, "a"); pbLifePut(g, hx - 1, hy - 5, "a"); }
+  }
+  return g;
+}
+
+/* ---- CRAB: ~10 art px wide, three leg/claw poses ---- */
+function pbLifeCrabGrid(fr) {
+  const g = pbLifeGrid(13, 9, 6.5, 9);
+  const rows = [
+    [".C.........C.", "CCC.k...k.CCC", ".CCRRRRRRRCC.", "..RLRRRRRRR..", "..SRRRRRRRS..", ".l.SSSSSSS.l.", "l.l.......l.l", ".............", "............."],
+    [".C.........C.", "CCC.k...k.CCC", ".CCRRRRRRRCC.", "..RLRRRRRRR..", "..SRRRRRRRS..", "l..SSSSSSS..l", ".l.l.....l.l.", ".............", "............."],
+    ["CC.........C.", "CCC.k...k.CCC", ".CCRRRRRRRCC.", "..RLRRRRRRR..", "..SRRRRRRRS..", ".l.SSSSSSS.l.", "l.l.......l.l", ".............", "............."],
+  ][fr];
+  for (let j = 0; j < rows.length; j++) for (let i = 0; i < 13; i++) { const ch = rows[j][i]; if (ch !== ".") pbLifePut(g, i, j + 1, ch === "k" ? "K" : ch); }
+  return g;
+}
+
+/* ---- CROW on the ground (standing, pecking) ---- */
+function pbLifeCrowGrid(fr) {
+  const g = pbLifeGrid(16, 14, 7, 13);
+  const peck = fr === 1;
+  pbLifeEll(g, 6.5, 7.2, 4.6, 3.1, "K");                           // body
+  pbLifePut(g, 5, 5, "S"); pbLifePut(g, 6, 5, "S"); pbLifePut(g, 7, 6, "S");   // the blue sheen
+  pbLifeStamp(g, 0, peck ? 4 : 6, ["KK.", ".KKK", "..K"]);          // tail wedge
+  if (peck) {
+    pbLifeThick(g, 9, 6, 11, 9, 2, "K"); pbLifeEll(g, 12, 9.5, 2.1, 1.7, "K");
+    pbLifePut(g, 13, 10, "B"); pbLifePut(g, 14, 11, "B"); pbLifePut(g, 15, 11, "B");
+  } else {
+    pbLifeThick(g, 9, 5, 10, 3, 2, "K"); pbLifeEll(g, 11, 3.2, 2.2, 1.9, "K");
+    pbLifePut(g, 13, 3, "B"); pbLifePut(g, 14, 4, "B"); pbLifePut(g, 13, 4, "B");
+    pbLifePut(g, 11, 2, "G");
+  }
+  pbLifePut(g, 6, 10, "L"); pbLifePut(g, 6, 11, "L"); pbLifePut(g, 8, 10, "L"); pbLifePut(g, 8, 11, "L");   // legs
+  pbLifeRect(g, 5, 12, 3, 1, "L"); pbLifeRect(g, 8, 12, 3, 1, "L");
+  return g;
+}
+
+/* ---- the winged ones: symmetric spread wings (the same read as the game's own bird glyph),
+        the head and tail on opposite sides tell the way it is facing ---- */
+function pbLifeWingGrid(kind, fr) {                 // kind 0 crow, 1 gull
+  const W = kind ? 30 : 24, H = kind ? 12 : 11, cx = W / 2;
+  const g = pbLifeGrid(W, H, cx, kind ? 7 : 6);
+  const by = kind ? 6 : 5;
+  const span = kind ? 13 : 10;                      // root to tip
+  const rise = [kind ? 2.2 : 1.4, 4.8, -2][fr], drop = [kind ? 3 : 2, 0, 3][fr], wr = span * 0.52;
+  const body = kind ? "W" : "K", wing = kind ? "G" : "K", edge = kind ? "g" : "H", tip = kind ? "D" : "K";
+  for (const s of [-1, 1]) {
+    const x0 = cx + s * 2.2, y0 = by, x1 = cx + s * wr, y1 = by - rise, x2 = cx + s * span, y2 = by - rise + drop;
+    pbLifeLine(g, x0, y0, x1, y1, wing); pbLifeLine(g, x0, y0 + 1, x1, y1 + 1, wing); pbLifeLine(g, x0, y0 + 1, x1, y1 + 2, wing);
+    pbLifeLine(g, x1, y1, x2, y2, wing); pbLifeLine(g, x1, y1 + 1, x2, y2 + 1, wing);
+    pbLifeLine(g, x0, y0 - 1, x1, y1 - 1, edge);
+    pbLifeLine(g, cx + s * (span - 3.5), y2 - 0.6, x2, y2, tip); pbLifePut(g, x2, y2 + 1, tip);
+  }
+  pbLifeEll(g, cx, by + 0.6, 3.2, 2.1, body);                       // body
+  pbLifeEll(g, cx + 3.1, by - 1.1, 1.8, 1.5, body);                 // head, forward (right)
+  pbLifePut(g, cx + 5, by - 1, kind ? "Y" : "B"); pbLifePut(g, cx + 5, by, kind ? "Y" : "B");
+  pbLifePut(g, cx + 3, by - 2, kind ? "K" : "G");
+  pbLifeStamp(g, cx - 6, by + 1, kind ? ["WWW", ".WW"] : ["KKK", ".KK"]);   // tail
+  if (!kind) { pbLifePut(g, cx - 1, by - 1, "S"); pbLifePut(g, cx, by - 1, "S"); }
+  return g;
+}
+
+/* ---- DRAGONFLY ---- */
+function pbLifeDragonGrid(fr) {
+  const g = pbLifeGrid(15, 10, 7, 7);
+  pbLifeLine(g, 0, 6, 7, 6, "B"); pbLifePut(g, 0, 7, "b"); pbLifePut(g, 1, 6, "b");   // long abdomen
+  pbLifeRect(g, 8, 5, 2, 2, "T"); pbLifeRect(g, 10, 5, 3, 2, "H"); pbLifePut(g, 12, 5, "E"); pbLifePut(g, 11, 5, "E");   // thorax and head
+  if (fr === 0) {                                                  // wings up and back
+    pbLifeStamp(g, 3, 0, ["pP", ".PP", ".PP", "..PP", "..PP"]);   // near
+    pbLifeStamp(g, 6, 0, ["pp", ".pp", ".pp", "..p"]);              // far
+  } else {                                                         // wings out flat and back
+    pbLifeStamp(g, 2, 2, [".ppppp", "PPPPPPP", "PPPPPPP"]); pbLifeStamp(g, 3, 7, ["..PPPP", "...PPP"]);
+  }
+  return g;
+}
+
+/* ---- the sprite definitions: one per (species, frame, face, variant), built on first use ----
+   key = life|<name>|<frame>|<face>|<variant>; fish are vector shapes, everything else a grid */
+const pbLifeDefs = [];
+function pbLifeFishDraw(fr, face, v) {
+  return (c) => {
+    const U = PB_LIFE_U * 1.22, ang = (v - 1) * 0.6;
+    c.save(); c.scale(face ? 1 : -1, 1); c.rotate(ang);
+    const tw = fr ? 1.5 : -1.5;
+    c.fillStyle = "#16424f"; c.beginPath(); c.moveTo(-3.6 * U, 0); c.lineTo(-7.8 * U, (tw - 1.6) * U); c.lineTo(-7.2 * U, (tw + 0.2) * U); c.lineTo(-7.8 * U, (tw + 1.8) * U); c.closePath(); c.fill();
+    c.fillStyle = "#0b2733"; c.beginPath(); c.ellipse(0, 0, 5 * U, 2 * U, 0, 0, 6.2832); c.fill();
+    c.fillStyle = "#16424f"; c.beginPath(); c.moveTo(-1.2 * U, -1.6 * U); c.lineTo(1.2 * U, -3 * U); c.lineTo(2.6 * U, -1.4 * U); c.closePath(); c.fill();
+    c.restore();
+  };
+}
+function pbLifeMakeDef(sp, fr, face, v) {
+  const key = "life|" + PB_LIFE_NAMES[sp] + "|" + fr + "|" + face + "|" + v, U = PB_LIFE_U;
+  if (sp === PB_LIFE_FISH) return { key, box: { l: -12 * U, r: 12 * U, t: -12 * U, b: 12 * U }, opts: { finish: false }, draw: pbLifeFishDraw(fr, face, v) };
+  let g, pal, flip = !face, opts;
+  if (sp === PB_LIFE_DEER) { g = pbLifeDeerGrid(fr, v === 1); pal = PB_LIFE_PAL.deer; }
+  else if (sp === PB_LIFE_CRAB) { g = pbLifeCrabGrid(fr); pal = PB_LIFE_PAL.crab; flip = false; }
+  else if (sp === PB_LIFE_CROW) { if (fr < 2) { g = pbLifeCrowGrid(fr); } else g = pbLifeWingGrid(0, fr - 2); pal = PB_LIFE_PAL.crow; }
+  else if (sp === PB_LIFE_GULL) { g = pbLifeWingGrid(1, fr); pal = PB_LIFE_PAL.gull; }
+  else { g = pbLifeDragonGrid(fr); pal = PB_LIFE_PAL.dragon; opts = { finish: false }; }
+  const ax = flip ? g.w - g.ax : g.ax;
+  return { key, box: { l: -ax * U, r: (g.w - ax) * U, t: -g.ay * U, b: (g.h - g.ay) * U }, opts, draw: (c) => pbLifeBlit(c, g, pal, flip) };
+}
+function pbLifeSprite(sp, fr, face, v) {
+  const idx = ((sp * 8 + fr) * 2 + (face > 0 ? 1 : 0)) * 4 + v;
+  let d = pbLifeDefs[idx];
+  if (!d) { d = pbLifeMakeDef(sp, fr, face > 0 ? 1 : 0, v); pbLifeDefs[idx] = d; }
+  return pbSprite(d.key, pbLifePx, d.box, d.draw, d.opts);
+}
+/* the sprite for a frame, or — while that frame is still waiting for its bake — the resting frame of the same
+   creature, so an animal never blinks out mid-stride */
+function pbLifeSpriteOr(sp, fr, face, v) {
+  const s = pbLifeSprite(sp, fr, face, v);
+  if (s) return s;
+  const rest = (sp === PB_LIFE_CROW && fr >= 2) ? 2 : 0;
+  return fr === rest ? null : pbLifeSprite(sp, rest, face, v);
+}
+
+/* ---------------------------------------------------------------------
+   WHERE EACH KIND LIVES — pure functions of the world, no clock
+   --------------------------------------------------------------------- */
+function pbLifeH(a, b, win, salt) { return hash2(a + (win % 4093) * 977, b + ((win / 4093) | 0) * 1013, salt); }
+function pbLifeRng(seed) { let s = (seed >>> 0) || 1; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
+function pbLifeIsWater(b) { return b === B.SHALLOW || b === B.WATER; }
+const PB_LIFE_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+function pbLifeRing(tx, ty, r, fn) {                 // any of 16 tiles on two rings, radius r and r/2
+  const r2 = Math.max(1, r >> 1);
+  for (let k = 0; k < 8; k++) {
+    const d = PB_LIFE_DIRS[k];
+    if (fn(biomeAt(tx + d[0] * r, ty + d[1] * r)) || fn(biomeAt(tx + d[0] * r2, ty + d[1] * r2))) return true;
+  }
+  return false;
+}
+function pbLifeWaterAny(b) { return b === B.SHALLOW || b === B.WATER || b === B.DEEP; }
+function pbLifeLandAny(b) { return b !== B.SHALLOW && b !== B.WATER && b !== B.DEEP && b !== B.UWCAVE && b !== B.ABYSSAL; }
+function pbLifeForestNear(tx, ty) { return pbLifeRing(tx, ty, 2, (b) => b === B.FOREST); }
+function pbLifeWaterNear2(tx, ty) {
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (pbLifeWaterAny(biomeAt(tx + dx, ty + dy))) return true;
+  return false;
+}
+/* does this tile (already known to be biome b, switched on) fit the kind's habitat? */
+function pbLifeFits(sp, tx, ty, b) {
+  switch (sp) {
+    case PB_LIFE_DEER: return b === B.FOREST || (b === B.PLAINS && pbOn(B.FOREST) && !arenaFloorAt(tx, ty, b) && pbLifeForestNear(tx, ty));
+    case PB_LIFE_CRAB: return b === B.SAND && !arenaFloorAt(tx, ty, b) && pbLifeWaterNear2(tx, ty);
+    case PB_LIFE_CROW: return b === B.DARKFOREST;
+    case PB_LIFE_GULL: return b === B.SAND ? pbLifeRing(tx, ty, 6, pbLifeWaterAny) : (b === B.SHALLOW || b === B.WATER) ? pbLifeRing(tx, ty, 5, pbLifeLandAny) : false;
+    case PB_LIFE_FISH: return b === B.SHALLOW || b === B.WATER;
+    case PB_LIFE_DRAGON: return b === B.SHALLOW;
+    default: return b === B.MEADOW;
+  }
+}
+/* how willing the hour is for a kind, 0..1 (d = dayT; day is 0..0.5) */
+function pbLifeDayW(sp, d) {
+  if (sp === PB_LIFE_DEER) return ((d >= 0 && d <= 0.12) || (d >= 0.44 && d <= 0.62)) ? 1 : 0;
+  const na = nightAlpha(d);
+  if (sp === PB_LIFE_CROW) return na > 0.5 ? 0.35 : na > 0.05 ? 0.6 : 1;     // fewer at night
+  if (sp === PB_LIFE_FISH) return na > 0.5 ? 0.7 : 1;
+  if (d >= 0.5) return 0;                                                    // the rest are creatures of the day
+  return Math.min(1, d / 0.05 + 0.2, (0.5 - d) / 0.05);
+}
+/* is this tile free of anything that grows, and are the tiles in FRONT of it (the ones whose crowns would hide it)? */
+const PB_LIFE_FRONT = [[0, 0], [1, 0], [0, 1], [1, 1], [2, 1], [1, 2]];
+function pbLifeOpen(tx, ty) {
+  for (let i = 0; i < 6; i++) if (featureTypeAt(tx + PB_LIFE_FRONT[i][0], ty + PB_LIFE_FRONT[i][1]) !== null) return false;
+  return true;
+}
+function pbLifeBare(x, y) { return featureTypeAt(Math.floor(x), Math.floor(y)) === null; }
+/* ground a deer, a crab, a crow may stand on, at one level */
+function pbLifeDeerOk(x, y, lvl) {
+  const tx = Math.floor(x), ty = Math.floor(y), b = biomeAt(tx, ty);
+  return (b === B.FOREST || b === B.PLAINS || b === B.MEADOW) && pbOn(b) && heightAt(tx, ty) === lvl && !arenaFloorAt(tx, ty, b);
+}
+function pbLifeSandOk(x, y, lvl) {
+  const tx = Math.floor(x), ty = Math.floor(y), b = biomeAt(tx, ty);
+  return b === B.SAND && pbOn(b) && heightAt(tx, ty) === lvl && !arenaFloorAt(tx, ty, b);
+}
+function pbLifeDarkOk(x, y, lvl) { const tx = Math.floor(x), ty = Math.floor(y); return biomeAt(tx, ty) === B.DARKFOREST && pbOn(B.DARKFOREST) && heightAt(tx, ty) === lvl; }
+/* open water with a margin, so a shadow never lies across a shore tile in front of it */
+function pbLifeWaterOk(x, y) {
+  const m = 0.3;
+  return pbOn(B.WATER) && pbLifeIsWater(biomeAt(Math.floor(x - m), Math.floor(y - m))) && pbLifeIsWater(biomeAt(Math.floor(x + m), Math.floor(y - m))) &&
+         pbLifeIsWater(biomeAt(Math.floor(x - m), Math.floor(y + m))) && pbLifeIsWater(biomeAt(Math.floor(x + m), Math.floor(y + m)));
+}
+function pbLifeOkAt(kind, x, y, lvl) { return kind === 0 ? pbLifeDeerOk(x, y, lvl) : pbLifeWaterOk(x, y); }
+
+/* ---------------------------------------------------------------------
+   PLANS — what a cell holds in one window. Built once, cached, dropped.
+   --------------------------------------------------------------------- */
+function pbLifeGroup(sp, n, K, beat, id, b, cx, cy) {
+  return { sp, n, K, beat, id, b, x: cx, y: cy,
+    P: K ? new Float32Array(n * (K + 1) * 2) : null, M: K ? new Uint8Array(n * K) : null, F: K ? new Int8Array(n * K) : null,
+    ph: new Float32Array(n * 4), v: new Uint8Array(n), lvl: 0, ma: 0, mb: 1, stag: 0, w: 0, a: 0, bb: 0, rho: 1 };
+}
+/* a walker's beats: mode 0 rest, 1 look, 2 move; positions at each beat start; facing carried */
+function pbLifeMakeDeer(tx, ty, b, id, rnd) {
+  const lvl = heightAt(tx, ty);
+  if (!pbLifeDeerOk(tx + 0.5, ty + 0.5, lvl) || !pbLifeOpen(tx, ty)) return null;
+  const want = 1 + (rnd() > 0.45 ? 1 : 0) + (rnd() > 0.8 ? 1 : 0), K = 8;
+  const g = pbLifeGroup(PB_LIFE_DEER, want, K, 6, id, b, tx + 0.5, ty + 0.5);
+  g.lvl = lvl; g.ma = 0.08; g.mb = 0.92; g.stag = 0.07;
+  const fx = [0, 0, 0], fy = [0, 0, 0];
+  let n = 1;
+  for (let i = 1; i < want; i++) {
+    const a = rnd() * 6.2832, r = 0.9 + rnd() * 0.6;
+    let ox = Math.cos(a) * r, oy = Math.sin(a) * r;
+    for (let k = 0; k < 3 && !(pbLifeDeerOk(g.x + ox, g.y + oy, lvl) && pbLifeBare(g.x + ox, g.y + oy)); k++) { ox *= 0.65; oy *= 0.65; }
+    if (!(pbLifeDeerOk(g.x + ox, g.y + oy, lvl) && pbLifeBare(g.x + ox, g.y + oy))) continue;
+    fx[n] = ox; fy[n] = oy; n++;
+  }
+  g.n = n;
+  let cx = g.x, cy = g.y, face = rnd() < 0.5 ? 1 : -1;
+  for (let k = 0; k < K; k++) {
+    let mode = rnd() < 0.2 ? 1 : 0, nx = cx, ny = cy;
+    if (k > 0 && rnd() < 0.55) {
+      for (let at = 0; at < 4; at++) {
+        const a = rnd() * 6.2832 + at * 1.57, len = 1.2 + rnd() * 1.3, x2 = cx + Math.cos(a) * len, y2 = cy + Math.sin(a) * len;
+        let ok = true;
+        for (let i = 0; i < n && ok; i++) if (!pbLifeDeerOk(x2 + fx[i], y2 + fy[i], lvl) || !pbLifeBare(x2 + fx[i], y2 + fy[i]) || !pbLifeDeerOk((cx + x2) / 2 + fx[i], (cy + y2) / 2 + fy[i], lvl)) ok = false;
+        if (ok) { nx = x2; ny = y2; mode = 2; break; }
+      }
+    }
+    if (mode === 2) { const sdx = (nx - cx) - (ny - cy); if (Math.abs(sdx) > 0.2) face = sdx > 0 ? 1 : -1; }
+    for (let i = 0; i < n; i++) { g.P[(i * (K + 1) + k) * 2] = cx + fx[i]; g.P[(i * (K + 1) + k) * 2 + 1] = cy + fy[i]; g.M[i * K + k] = mode; g.F[i * K + k] = face; }
+    cx = nx; cy = ny;
+  }
+  for (let i = 0; i < n; i++) { g.P[(i * (K + 1) + K) * 2] = cx + fx[i]; g.P[(i * (K + 1) + K) * 2 + 1] = cy + fy[i]; g.ph[i * 4] = rnd(); g.ph[i * 4 + 1] = rnd(); }
+  g.v[0] = rnd() > 0.45 ? 1 : 0;                                   // at most one buck, the leader
+  return g;
+}
+function pbLifeMakeCrab(tx, ty, b, id, rnd) {
+  const lvl = heightAt(tx, ty), K = 20;
+  const n = 1 + (rnd() > 0.5 ? 1 : 0) + (rnd() > 0.85 ? 1 : 0);
+  const g = pbLifeGroup(PB_LIFE_CRAB, n, K, 2.4, id, b, tx + 0.5, ty + 0.5);
+  g.lvl = lvl; g.ma = 0; g.mb = 0.34;
+  for (let i = 0; i < n; i++) {
+    let x = tx + 0.5 + (rnd() - 0.5) * 1.5, y = ty + 0.5 + (rnd() - 0.5) * 1.5, face = 1;
+    if (!pbLifeSandOk(x, y, lvl)) { x = tx + 0.5; y = ty + 0.5; }
+    for (let k = 0; k < K; k++) {
+      let mode = 0, nx = x, ny = y;
+      if (rnd() < 0.5) {
+        const s0 = rnd() < 0.5 ? -1 : 1, d = 0.12 + rnd() * 0.3;
+        for (let q = 0; q < 2; q++) {
+          const a = d * (q ? -s0 : s0), x2 = x + a, y2 = y - a;      // world (+1,-1) is straight along the screen
+          if (pbLifeSandOk(x2, y2, lvl) && pbLifeSandOk((x + x2) / 2, (y + y2) / 2, lvl)) { nx = x2; ny = y2; mode = 2; face = a > 0 ? 1 : -1; break; }
+        }
+      }
+      g.P[(i * (K + 1) + k) * 2] = x; g.P[(i * (K + 1) + k) * 2 + 1] = y; g.M[i * K + k] = mode; g.F[i * K + k] = face;
+      x = nx; y = ny;
+    }
+    g.P[(i * (K + 1) + K) * 2] = x; g.P[(i * (K + 1) + K) * 2 + 1] = y; g.ph[i * 4] = rnd();
+  }
+  return g;
+}
+function pbLifeMakeCrow(tx, ty, b, id, rnd) {
+  const lvl = heightAt(tx, ty), K = 12;
+  if (!pbLifeDarkOk(tx + 0.5, ty + 0.5, lvl) || !pbLifeOpen(tx, ty)) return null;
+  const n = 1 + (rnd() > 0.4 ? 1 : 0) + (rnd() > 0.8 ? 1 : 0);
+  const g = pbLifeGroup(PB_LIFE_CROW, n, K, 4, id, b, tx + 0.5, ty + 0.5);
+  g.lvl = lvl; g.ma = 0.2; g.mb = 0.45;
+  for (let i = 0; i < n; i++) {
+    let x = tx + 0.5 + (rnd() - 0.5) * 1.8, y = ty + 0.5 + (rnd() - 0.5) * 1.8, face = rnd() < 0.5 ? 1 : -1;
+    if (!(pbLifeDarkOk(x, y, lvl) && pbLifeBare(x, y))) { x = tx + 0.5; y = ty + 0.5; }
+    for (let k = 0; k < K; k++) {
+      const r = rnd();
+      let mode = r < 0.55 ? 0 : r < 0.78 ? 1 : 2, nx = x, ny = y;
+      if (mode === 2) {
+        mode = 1;
+        for (let at = 0; at < 3; at++) {
+          const a = rnd() * 6.2832, len = 0.3 + rnd() * 0.4, x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
+          if (pbLifeDarkOk(x2, y2, lvl) && pbLifeBare(x2, y2)) { nx = x2; ny = y2; mode = 2; const sdx = (x2 - x) - (y2 - y); if (Math.abs(sdx) > 0.05) face = sdx > 0 ? 1 : -1; break; }
+        }
+      } else if (rnd() < 0.2) face = -face;
+      g.P[(i * (K + 1) + k) * 2] = x; g.P[(i * (K + 1) + k) * 2 + 1] = y; g.M[i * K + k] = mode; g.F[i * K + k] = face;
+      x = nx; y = ny;
+    }
+    g.P[(i * (K + 1) + K) * 2] = x; g.P[(i * (K + 1) + K) * 2 + 1] = y; g.ph[i * 4] = rnd();
+  }
+  return g;
+}
+function pbLifeMakeGull(tx, ty, b, id, rnd) {
+  const n = 1 + (rnd() > 0.7 ? 1 : 0);
+  const g = pbLifeGroup(PB_LIFE_GULL, n, 0, 0, id, b, tx + 0.5, ty + 0.5);
+  g.w = (0.15 + rnd() * 0.11) * (rnd() < 0.5 ? -1 : 1);
+  const R = 3 + rnd() * 3, th = rnd() * 6.2832;
+  for (let i = 0; i < n; i++) { g.ph[i * 4] = th + i * 2.6; g.ph[i * 4 + 1] = R * (1 + 0.14 * i); g.ph[i * 4 + 2] = 0.7 + rnd() * 0.3; g.ph[i * 4 + 3] = 64 + rnd() * 28; }
+  return g;
+}
+function pbLifeMakeFish(tx, ty, b, id, rnd) {
+  if (!pbLifeWaterOk(tx + 0.5, ty + 0.5)) return null;
+  const want = 1 + ((rnd() * 4) | 0);
+  const g = pbLifeGroup(PB_LIFE_FISH, want, 0, 0, id, b, tx + 0.5, ty + 0.5);
+  let a = 1.0 + rnd() * 1.4;
+  const cx = g.x, cy = g.y;
+  const ring = (A, Bq) => {
+    for (let k = 0; k < 8; k++) {
+      const an = k * 0.7854;
+      for (const s of [1, 0.55]) {
+        const u = Math.cos(an) * A * s, w = Math.sin(an) * Bq * s;
+        if (!pbLifeWaterOk(cx + (u + w) * 0.70711, cy + (-u + w) * 0.70711)) return false;
+      }
+    }
+    return true;
+  };
+  let bq = a * (0.35 + rnd() * 0.3), tries = 0;
+  while (tries < 4 && !ring(a * 1.18, bq * 1.18)) { a *= 0.7; bq *= 0.7; tries++; }
+  if (tries >= 4 || a < 0.3) { if (!pbLifeWaterOk(cx, cy)) return null; a = 0.25; bq = 0.15; }
+  g.a = a; g.bb = bq; g.w = (0.32 + rnd() * 0.3) * (rnd() < 0.5 ? -1 : 1); g.rho = [1, 1, 2, 0.5][(rnd() * 4) | 0];
+  for (let i = 0; i < want; i++) { g.ph[i * 4] = i * (0.5 + rnd() * 0.3) + rnd() * 0.4; g.ph[i * 4 + 1] = 1 + (rnd() - 0.5) * 0.18; g.ph[i * 4 + 2] = rnd() * 6.28; g.ph[i * 4 + 3] = 0.25 + rnd() * 0.12; }
+  return g;
+}
+function pbLifeMakeDragon(tx, ty, b, id, rnd) {
+  const K = 14, n = 1 + (rnd() > 0.6 ? 1 : 0);
+  const g = pbLifeGroup(PB_LIFE_DRAGON, n, K, 3.4, id, b, tx + 0.5, ty + 0.5);
+  g.ma = 0; g.mb = 0.1;
+  const sh = (x, y) => biomeAt(Math.floor(x), Math.floor(y)) === B.SHALLOW;
+  for (let i = 0; i < n; i++) {
+    let x = tx + 0.5 + (i ? (rnd() - 0.5) : 0), y = ty + 0.5 + (i ? (rnd() - 0.5) : 0), face = 1;
+    if (!sh(x, y)) { x = tx + 0.5; y = ty + 0.5; }
+    for (let k = 0; k < K; k++) {
+      let mode = 0, nx = x, ny = y;
+      if (rnd() < 0.8) {
+        for (let at = 0; at < 4; at++) {
+          const a = rnd() * 6.2832, len = 1 + rnd() * 2, x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
+          if (sh(x2, y2)) { nx = x2; ny = y2; mode = 2; const sdx = (x2 - x) - (y2 - y); if (Math.abs(sdx) > 0.1) face = sdx > 0 ? 1 : -1; break; }
+        }
+      }
+      g.P[(i * (K + 1) + k) * 2] = x; g.P[(i * (K + 1) + k) * 2 + 1] = y; g.M[i * K + k] = mode; g.F[i * K + k] = face;
+      x = nx; y = ny;
+    }
+    g.P[(i * (K + 1) + K) * 2] = x; g.P[(i * (K + 1) + K) * 2 + 1] = y; g.ph[i * 4] = rnd(); g.ph[i * 4 + 1] = rnd() * 6.28;
+  }
+  return g;
+}
+function pbLifeMakeBee(tx, ty, b, id, rnd) {
+  const n = 2 + (rnd() > 0.5 ? 1 : 0);
+  const g = pbLifeGroup(PB_LIFE_BEE, n, 0, 0, id, b, tx + 0.5, ty + 0.5);
+  for (let i = 0; i < n; i++) { g.ph[i * 4] = rnd() * 6.28; g.ph[i * 4 + 1] = 0.16 + rnd() * 0.26; g.ph[i * 4 + 2] = 2.1 + rnd() * 1.4; g.ph[i * 4 + 3] = rnd() * 6.28; }
+  return g;
+}
+const PB_LIFE_MAKERS = [pbLifeMakeDeer, pbLifeMakeCrab, pbLifeMakeCrow, pbLifeMakeGull, pbLifeMakeFish, pbLifeMakeDragon, pbLifeMakeBee];
+
+function pbLifeBuild(cx, cy, win, off, key) {
+  const midT = win * PB_LIFE_WIN - off + PB_LIFE_WIN * 0.5;
+  const dayMid = (((midT % DAY_LENGTH) + DAY_LENGTH) % DAY_LENGTH) / DAY_LENGTH, C = PB_LIFE_CELL;
+  let groups = null;
+  for (let sp = 0; sp < 7; sp++) {
+    const w = PB_LIFE_P[sp] * pbLifeDayW(sp, dayMid);
+    if (w <= 0) continue;
+    for (let gi = 0; gi < 2; gi++) {
+      if (groups && groups.length >= PB_LIFE_MAXG) break;
+      const s = 3300 + sp * 61 + gi * 13;
+      if (pbLifeH(cx, cy, win, s) >= (gi ? w * 0.34 : w)) break;
+      for (let a = 0; a < PB_LIFE_SEARCH; a++) {
+        const tx = cx * C + Math.min(C - 1, (pbLifeH(cx, cy, win, s + 1 + a * 2) * C) | 0), ty = cy * C + Math.min(C - 1, (pbLifeH(cx, cy, win, s + 2 + a * 2) * C) | 0);
+        if (tx < 2 || ty < 2 || tx >= N - 2 || ty >= N - 2) continue;
+        const b = biomeAt(tx, ty);
+        if (!pbOn(b) || !pbLifeFits(sp, tx, ty, b)) continue;
+        const g = PB_LIFE_MAKERS[sp](tx, ty, b, key * 8 + sp, pbLifeRng((pbLifeH(cx, cy, win, s + 50) * 4294967295) >>> 0));
+        if (g) { (groups || (groups = [])).push(g); break; }
+      }
+    }
+  }
+  return groups ? { g: groups } : 0;
+}
+
+/* ---------------------------------------------------------------------
+   THE FRAME. One pass a frame (stamped by pbFrameNo, whichever of the
+   three hooks runs first does it): walk the visible cells, step every
+   creature of every live plan, cull to the screen, cap, and sort the
+   survivors into the ground list (depth-sorted entities), the water list
+   and the air list. The three draw hooks only draw those lists.
+   --------------------------------------------------------------------- */
+const pbLifePlans = new Map();
+const pbLifeLocal = new Map();                       // creature id -> scare entry
+const pbLifePool = [], pbLifeLive = [];
+const pbLifeGroundL = [], pbLifeWaterL = [], pbLifeAirL = [];
+const pbLifeCount = new Int32Array(7);
+let pbLifeFrameSeen = -1, pbLifeNLive = 0, pbLifeDrawn = 0, pbLifeCandLast = 0, pbLifeLastT = 0, pbLifePx = 0.625;
+let pbLifeShStyle = "rgba(20,32,44,0.2)", pbLifeShA = 0.2, pbLifeMsAcc = 0, pbLifeMsEMA = 0, pbLifeMsLast = 0, pbLifeBuildsLast = 0;
+let pbLifeSwitchSig = -1;
+let pbLife_W = 0, pbLife_H = 0, pbLife_OX = 0, pbLife_OY = 0, pbLife_Ts = 0, pbLife_Dt = 0, pbLife_T = 0, pbLife_Mx = 0, pbLife_My = 0, pbLife_Alive = true, pbLife_Day = 0, pbLife_Night = 0;
+let pbLife_X = 0, pbLife_Y = 0, pbLife_Mode = 0, pbLife_Fc = 1, pbLife_Move = 0, pbLife_E = 0, pbLife_F = 0, pbLife_Al = 1;
+
+function pbLifeNewCand() { return { s: 0, kind: "pblife", sp: 0, lay: 0, x: 0, y: 0, z: 0, alt: 0, fr: 0, fc: 1, v: 0, al: 1, d2: 0, sx: 0, sy: 0, aux: 0 }; }
+function pbLifeAdd(lay, sp, x, y, zs, alt, fr, fc, v, al, aux) {
+  const sx = pbLife_OX + (x - y) * IW2, sy = pbLife_OY + (x + y) * IH2 - zs - alt;
+  if (sx < -48 || sx > pbLife_W + 48 || sy < -72 || sy > pbLife_H + 56 || pbLifeNLive >= PB_LIFE_CAND_MAX) return;
+  let c = pbLifePool[pbLifeNLive];
+  if (!c) { c = pbLifeNewCand(); pbLifePool.push(c); }
+  pbLifeLive[pbLifeNLive++] = c;
+  const dx = x - cam.x, dy = y - cam.y;
+  c.sp = sp; c.lay = lay; c.x = x; c.y = y; c.z = zs; c.alt = alt; c.fr = fr; c.fc = fc; c.v = v; c.al = al; c.d2 = dx * dx + dy * dy;
+  c.sx = sx; c.sy = sy; c.s = x + y; c.aux = aux;
+}
+function pbLifeCmp(a, b) { return a.d2 - b.d2; }
+/* a scare entry: made only when a scare begins */
+function pbLifeNewLocal(id, kind, t) {
+  if (pbLifeLocal.size >= PB_LIFE_LOCAL_MAX) pbLifeLocal.delete(pbLifeLocal.keys().next().value);
+  const L = { kind, ox: 0, oy: 0, fl: 0, mv: 0, ux: 0, uy: 0, exp: t + 20000, t0: t, dl: 0 };
+  pbLifeLocal.set(id, L);
+  return L;
+}
+/* a bolt (deer) or a dart (fish): while the player is inside `trig` (or inside `clear` once it has begun) the
+   creature is pushed away at `speed`; afterwards it walks home at `back` — but only once home is clear of the player */
+function pbLifeFlee(id, bx, by, kind, lvl, trig, clear, speed, back, maxOff) {
+  let L = pbLifeLocal.get(id);
+  const ex = bx + (L ? L.ox : 0), ey = by + (L ? L.oy : 0);
+  const dx = ex - pbLife_Mx, dy = ey - pbLife_My, d2 = dx * dx + dy * dy, lim = (L && L.fl) ? clear : trig;
+  if (pbLife_Alive && d2 < lim * lim) {
+    if (!L) L = pbLifeNewLocal(id, kind, pbLife_T);
+    L.fl = 1; L.exp = pbLife_T + 15000;
+    const d = Math.sqrt(d2) || 0.001, ux = dx / d, uy = dy / d, st = speed * pbLife_Dt;
+    let nx = L.ox + ux * st, ny = L.oy + uy * st;
+    const m = Math.sqrt(nx * nx + ny * ny);
+    if (m > maxOff) { nx *= maxOff / m; ny *= maxOff / m; }
+    L.mv = 0;
+    if (pbLifeOkAt(kind, bx + nx, by + ny, lvl)) { L.ox = nx; L.oy = ny; L.mv = 1; }
+    else if (pbLifeOkAt(kind, bx + nx, by + L.oy, lvl)) { L.ox = nx; L.mv = 1; }
+    else if (pbLifeOkAt(kind, bx + L.ox, by + ny, lvl)) { L.oy = ny; L.mv = 1; }
+    L.ux = ux; L.uy = uy;
+  } else if (L) {
+    L.fl = 0; L.mv = 0; L.exp = pbLife_T + 15000;
+    const hx = bx - pbLife_Mx, hy = by - pbLife_My;
+    const m = Math.sqrt(L.ox * L.ox + L.oy * L.oy);
+    if (hx * hx + hy * hy > (trig + 1.6) * (trig + 1.6)) {
+      const st = back * pbLife_Dt;
+      if (m <= st + 0.03) { pbLifeLocal.delete(id); return undefined; }
+      L.ox -= L.ox / m * st; L.oy -= L.oy / m * st; L.mv = 2;
+    }
+  }
+  return L;
+}
+/* a walker's place at window time u: sets pbLife_X/pbLife_Y/pbLife_Mode/pbLife_Fc/pbLife_Move/pbLife_E/pbLife_F */
+function pbLifeWalkPos(g, i, u) {
+  const K = g.K;
+  let k = (u / g.beat) | 0;
+  if (k >= K) k = K - 1;
+  const f = u / g.beat - k, pi = (i * (K + 1) + k) * 2, mi = i * K + k, x0 = g.P[pi], y0 = g.P[pi + 1], mode = g.M[mi];
+  pbLife_Mode = mode; pbLife_Fc = g.F[mi]; pbLife_F = f; pbLife_Move = 0; pbLife_E = 0; pbLife_X = x0; pbLife_Y = y0;
+  if (mode === 2) {
+    const a = g.ma + g.stag * i;
+    let e = (f - a) / (g.mb - a);
+    e = e < 0 ? 0 : e > 1 ? 1 : e;
+    pbLife_Move = (e > 0 && e < 1) ? 1 : 0;
+    pbLife_E = e;
+    e = e * e * (3 - 2 * e);
+    pbLife_X = x0 + (g.P[pi + 2] - x0) * e; pbLife_Y = y0 + (g.P[pi + 3] - y0) * e;
+  }
+}
+function pbLifeSurfZ(x, y) { const tx = Math.floor(x), ty = Math.floor(y); return heightAt(tx, ty) < 0 ? -HZ : heightAt(tx, ty) * HZ; }
+
+const PB_LIFE_WALK = [2, 3, 4];
+const PB_LIFE_FLAP = [3, 2, 4, 2];                  // crow frames in the air: up, level, down, level
+function pbLifeStepDeer(g, u) {
+  for (let i = 0; i < g.n; i++) {
+    pbLifeWalkPos(g, i, u);
+    let x = pbLife_X, y = pbLife_Y, fc = pbLife_Fc, fr = 0, hop = 0;
+    const L = pbLifeFlee(g.id * 4 + i, x, y, 0, g.lvl, PB_LIFE_DEER_FLEE, PB_LIFE_DEER_CLEAR, 4.6, 0.55, 10);
+    if (L) { x += L.ox; y += L.oy; }
+    if (L && L.mv === 1) {                              // the bolt: gather and leap
+      fr = (((pbLife_T / 95) | 0) & 1) ? 5 : 3; hop = fr === 5 ? 2.4 : 0;
+      const sdx = L.ux - L.uy; if (Math.abs(sdx) > 0.05) fc = sdx > 0 ? 1 : -1;
+    } else if (L && L.mv === 2) {                       // walking home
+      fr = PB_LIFE_WALK[((pbLife_Ts * 4.4 + i) | 0) % 3];
+      const sdx = -(L.ox - L.oy); if (Math.abs(sdx) > 0.05) fc = sdx > 0 ? 1 : -1;
+    } else if (L) fr = 0;                                // scared and held off: head up, watching
+    else if (pbLife_Move) fr = PB_LIFE_WALK[((pbLife_Ts * 4.4 + i) | 0) % 3];
+    else {
+      const dx = x - pbLife_Mx, dy = y - pbLife_My;
+      if (dx * dx + dy * dy < 49 || pbLife_Mode === 1) fr = 0;                     // head up, watching you
+      else fr = (((pbLife_Ts * 0.21 + g.ph[i * 4]) % 1) < 0.64) ? 1 : 0;            // graze, now and then a look up
+    }
+    pbLifeAdd(0, PB_LIFE_DEER, x, y, pbLifeSurfZ(x, y), hop, fr, fc, g.v[i], pbLife_Al, 0);
+  }
+}
+function pbLifeStepCrab(g, u) {
+  for (let i = 0; i < g.n; i++) {
+    pbLifeWalkPos(g, i, u);
+    let fr = 0;
+    if (pbLife_Move) fr = ((pbLife_Ts * 13 + i * 3) | 0) & 1;
+    else if (pbLife_Mode === 0 && ((pbLife_Ts * 0.6 + g.ph[i * 4]) % 1) < 0.22) fr = 2;     // a claw waved at the sea
+    pbLifeAdd(0, PB_LIFE_CRAB, pbLife_X, pbLife_Y, pbLifeSurfZ(pbLife_X, pbLife_Y), 0, fr, 1, 0, pbLife_Al, 0);
+  }
+}
+function pbLifeStepCrow(g, u) {
+  for (let i = 0; i < g.n; i++) {
+    pbLifeWalkPos(g, i, u);
+    const x = pbLife_X, y = pbLife_Y, id = g.id * 4 + i, zs = pbLifeSurfZ(x, y);
+    let L = pbLifeLocal.get(id);
+    if (!L && pbLife_Alive && pbLife_Al > 0.5) {
+      const dx = x - pbLife_Mx, dy = y - pbLife_My, d2 = dx * dx + dy * dy;
+      if (d2 < PB_LIFE_CROW_SCARE * PB_LIFE_CROW_SCARE) {
+        L = pbLifeNewLocal(id, 2, pbLife_T);
+        const d = Math.sqrt(d2) || 0.001; L.ux = dx / d; L.uy = dy / d; L.dl = (i * 0.15 + g.ph[i * 4] * 0.35) * 1000; L.exp = pbLife_T + 26000; L.t0 = pbLife_T + L.dl;
+        if (L.ux === 0 && L.uy === 0) { L.ux = 0.7; L.uy = 0.7; }
+      }
+    }
+    if (L) {
+      const age = (pbLife_T - L.t0) / 1000;
+      if (age < 0) { pbLifeAdd(0, PB_LIFE_CROW, x, y, zs, 0, 0, pbLife_Fc, 0, pbLife_Al, 0); continue; }                // alarmed, not yet gone
+      if (age >= PB_LIFE_CROW_BACK) { pbLifeLocal.delete(id); }
+      else if (age < PB_LIFE_CROW_GONE) {
+        if (age < PB_LIFE_CROW_OUT) {
+          const D = age * 4.6, alt = 82 * (1 - Math.exp(-age / 1.15)) + 3, ax = x + L.ux * D, ay = y + L.uy * D;
+          const sdx = L.ux - L.uy;
+          pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_T / 95) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
+        }
+        continue;
+      } else {
+        const r = (age - PB_LIFE_CROW_GONE) / (PB_LIFE_CROW_BACK - PB_LIFE_CROW_GONE), q = 1 - r * r * (3 - 2 * r), D = 25 * q, alt = 82 * q + 2 * (1 - q);
+        const ax = x + L.ux * D, ay = y + L.uy * D, sdx = -(L.ux - L.uy);
+        pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_T / 95) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
+        continue;
+      }
+    }
+    /* on the ground: peck, look, hop */
+    let fr = 0, hop = 0;
+    if (pbLife_Mode === 0) fr = (((pbLife_Ts * 1.15 + g.ph[i * 4]) % 1) < 0.42) ? 1 : 0;
+    else if (pbLife_Move) hop = 2.6 * Math.sin(pbLife_E * 3.1416);
+    pbLifeAdd(0, PB_LIFE_CROW, x, y, zs, hop, fr, pbLife_Fc, 0, pbLife_Al, 0);
+  }
+}
+function pbLifeStepGull(g, u) {
+  for (let i = 0; i < g.n; i++) {
+    const th = g.ph[i * 4] + g.w * u, R = g.ph[i * 4 + 1], rt = g.ph[i * 4 + 2], c = Math.cos(th), s = Math.sin(th);
+    const x = g.x + R * c, y = g.y + R * rt * s;
+    const vx = -R * s * g.w, vy = R * rt * c * g.w, sdx = vx - vy;
+    const cyc = (u + g.ph[i * 4] * 1.9 + i * 3.1) % 8.5, flap = cyc < 1.4;
+    const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? cyc * 2 : 0);
+    const fr = flap ? 1 + ((((pbLife_Ts * 5.5 + i) | 0)) & 1) : 0;
+    pbLifeAdd(1, PB_LIFE_GULL, x, y, pbLifeSurfZ(x, y), alt, fr, sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
+  }
+}
+function pbLifeStepFish(g, u) {
+  const SQ = 31.1, SY = 15.56;
+  for (let i = 0; i < g.n; i++) {
+    const a = g.a * g.ph[i * 4 + 1], bq = g.bb * g.ph[i * 4 + 1], ang = g.w * u + g.ph[i * 4], ang2 = g.rho * ang + g.ph[i * 4 + 2];
+    const uu = a * Math.cos(ang), vv = bq * Math.sin(ang2);
+    let x = g.x + (uu + vv) * 0.70711, y = g.y + (-uu + vv) * 0.70711;
+    const du = -a * Math.sin(ang) * g.w, dv = bq * g.rho * Math.cos(ang2) * g.w;
+    let svx = du * SQ, svy = dv * SY, spd = Math.sqrt(du * du + dv * dv), dart = 0;
+    const L = pbLifeFlee(g.id * 4 + i, x, y, 1, 0, PB_LIFE_FISH_SCARE, PB_LIFE_FISH_CLEAR, 4.2, 0.9, 5);
+    if (L) { x += L.ox; y += L.oy; if (L.mv === 1) { dart = 1; svx = (L.ux - L.uy) * SQ; svy = (L.ux + L.uy) * SY; spd = 2.6; } }
+    const slope = Math.abs(svx) > 0.01 ? svy / Math.abs(svx) : (svy > 0 ? 9 : -9);
+    const pitch = slope > 0.32 ? 2 : slope < -0.32 ? 0 : 1, face = svx >= 0 ? 1 : -1;
+    const fr = ((pbLife_Ts * (2.6 + spd * 4.2) + i * 0.7) | 0) & 1;
+    pbLifeAdd(2, PB_LIFE_FISH, x, y, -HZ, 0, fr, face, pitch, pbLife_Al * (dart ? 1.15 : 1), g.ph[i * 4 + 3]);
+  }
+}
+function pbLifeStepDragon(g, u) {
+  for (let i = 0; i < g.n; i++) {
+    pbLifeWalkPos(g, i, u);
+    const alt = 9 + 3 * g.ph[i * 4] + 1.4 * Math.sin(pbLife_Ts * 2.3 + g.ph[i * 4 + 1]) + (pbLife_Move ? 2 : 0);
+    const jx = 0.05 * Math.sin(pbLife_Ts * 3.1 + g.ph[i * 4 + 1]), jy = 0.05 * Math.cos(pbLife_Ts * 2.7 + g.ph[i * 4 + 1]);
+    pbLifeAdd(1, PB_LIFE_DRAGON, pbLife_X + jx, pbLife_Y + jy, -HZ, alt, ((pbLife_T / 52) | 0) & 1, pbLife_Fc, 0, pbLife_Al, 0);
+  }
+}
+function pbLifeStepBee(g, u) {
+  for (let i = 0; i < g.n; i++) {
+    const ph = g.ph[i * 4], r = g.ph[i * 4 + 1], wv = g.ph[i * 4 + 2], p3 = g.ph[i * 4 + 3], an = ph + u * wv;
+    const x = g.x + Math.sin(u * 0.37 + p3) * 0.45 + r * Math.cos(an), y = g.y + Math.cos(u * 0.29 + ph) * 0.45 + r * Math.sin(an) * 0.8;
+    const alt = 6.5 + 2.4 * Math.sin(an * 2 + p3);
+    pbLifeAdd(1, PB_LIFE_BEE, x, y, pbLifeSurfZ(x, y), alt, ((pbLife_T / 38) | 0) & 1, 1, 0, pbLife_Al, 0);
+  }
+}
+
+function pbLifeEnsure(minX, maxX, minY, maxY, t) {
+  if (pbLifeFrameSeen === pbFrameNo) return;
+  pbLifeFrameSeen = pbFrameNo;
+  pbLifeMsEMA += (pbLifeMsAcc - pbLifeMsEMA) * 0.05; pbLifeMsLast = pbLifeMsAcc; pbLifeMsAcc = 0;
+  pbLifeNLive = 0; pbLifeLive.length = 0; pbLifeGroundL.length = 0; pbLifeWaterL.length = 0; pbLifeAirL.length = 0; pbLifeCount.fill(0);
+  pbLifeDrawn = 0; pbLifeCandLast = 0; pbLifeBuildsLast = 0;
+  if (typeof SETTINGS !== "undefined" && SETTINGS.reduceMotion) { if (pbLifeLocal.size) pbLifeLocal.clear(); return; }     // Reduce motion: no small life at all
+  if (!me || inInterior() || !FORGE_ON || !pbForgeOk) return;
+  const w = viewW(), h = viewH();
+  camOffset();
+  pbLife_W = w; pbLife_H = h; pbLife_OX = camOX; pbLife_OY = camOY;
+  pbLife_T = t; pbLife_Dt = Math.min(0.1, Math.max(0, (t - pbLifeLastT) / 1000)); pbLifeLastT = t;
+  pbLifePx = pbPx();
+  pbLife_Ts = Date.now() / 1000 - worldEpoch;
+  pbLife_Mx = me.x; pbLife_My = me.y; pbLife_Alive = !me.dead;
+  pbLife_Day = getDayT(); pbLife_Night = nightAlpha(pbLife_Day);
+  pbLifeShA = SUN.alpha; pbLifeShStyle = "rgba(20,32,44," + (SUN.alpha * 0.85).toFixed(3) + ")";
+  if ((pbFrameNo & 31) === 0 && pbLifeLocal.size) for (const [k, L] of pbLifeLocal) if (L.exp < t) pbLifeLocal.delete(k);
+  const sig = (PIXEL_BIOMES.plains ? 1 : 0) | (PIXEL_BIOMES.meadow ? 2 : 0) | (PIXEL_BIOMES.forest ? 4 : 0) | (PIXEL_BIOMES.darkforest ? 8 : 0) | (PIXEL_BIOMES.sand ? 16 : 0) | (PIXEL_BIOMES.coast ? 32 : 0);
+  if (sig !== pbLifeSwitchSig) { pbLifeSwitchSig = sig; pbLifePlans.clear(); pbLifeLocal.clear(); }      // a biome switched on or off: every plan is asked again
+  const C = PB_LIFE_CELL, c0x = Math.floor(minX / C), c1x = Math.floor(maxX / C), c0y = Math.floor(minY / C), c1y = Math.floor(maxY / C);
+  const WIN = PB_LIFE_WIN, FADE = PB_LIFE_FADE;
+  let builds = 0;
+  for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
+    const x0 = cx * C, y0 = cy * C;
+    const cl = pbLife_OX + (x0 - y0 - C) * IW2, cr = pbLife_OX + (x0 - y0 + C) * IW2, ct = pbLife_OY + (x0 + y0) * IH2, cb = ct + 2 * C * IH2;
+    if (cr < -160 || cl > w + 160 || cb < -60 || ct > h + 150) continue;
+    const off = pbLifeH(cx, cy, 0, 3001) * WIN, win = Math.floor((pbLife_Ts + off) / WIN), key = (win * 1024 + cx) * 1024 + cy;
+    let plan = pbLifePlans.get(key);
+    if (plan === undefined) {
+      if (builds >= PB_LIFE_BUILDS) continue;
+      builds++;
+      plan = pbLifeBuild(cx, cy, win, off, key);
+      if (pbLifePlans.size >= PB_LIFE_PLANS_MAX) { let k = 0; for (const kk of pbLifePlans.keys()) { pbLifePlans.delete(kk); if (++k >= 96) break; } }
+      pbLifePlans.set(key, plan);
+    }
+    if (plan === 0) continue;
+    const u = pbLife_Ts + off - win * WIN;
+    const al = Math.min(1, u / FADE, (WIN - u) / FADE);
+    pbLife_Al = al < 0 ? 0 : al;
+    const gs = plan.g;
+    for (let gi = 0; gi < gs.length; gi++) {
+      const g = gs[gi];
+      if (!pbOn(g.b)) continue;
+      switch (g.sp) {
+        case 0: pbLifeStepDeer(g, u); break;
+        case 1: pbLifeStepCrab(g, u); break;
+        case 2: pbLifeStepCrow(g, u); break;
+        case 3: pbLifeStepGull(g, u); break;
+        case 4: pbLifeStepFish(g, u); break;
+        case 5: pbLifeStepDragon(g, u); break;
+        default: pbLifeStepBee(g, u);
+      }
+    }
+  }
+  pbLifeBuildsLast = builds;
+  pbLifeCandLast = pbLifeNLive;
+  let n = pbLifeNLive;
+  if (n > PB_LIFE_CAP) { pbLifeLive.sort(pbLifeCmp); n = PB_LIFE_CAP; }
+  for (let i = 0; i < n; i++) {
+    const c = pbLifeLive[i];
+    if (c.lay === 0) pbLifeGroundL.push(c); else if (c.lay === 2) pbLifeWaterL.push(c); else pbLifeAirL.push(c);
+  }
+}
+
+/* ---------------------------------------------------------------------
+   THE FOUR HOOKS
+   --------------------------------------------------------------------- */
+function pbLifeCountOne(c) { pbLifeCount[c.sp]++; pbLifeDrawn++; }
+function pbLifeShadow(sx, sy, rx, ry, a) {
+  ctx.fillStyle = pbLifeShStyle;
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * a;
+  ctx.beginPath(); ctx.ellipse(sx, sy, rx, ry, 0, 0, 6.2832); ctx.fill();
+  ctx.globalAlpha = was;
+}
+function pbLifeCollect(minX, maxX, minY, maxY, t, ents) {
+  const t0 = performance.now();
+  pbLifeEnsure(minX, maxX, minY, maxY, t);
+  for (let i = 0; i < pbLifeGroundL.length; i++) ents.push(pbLifeGroundL[i]);
+  pbLifeMsAcc += performance.now() - t0;
+}
+const PB_LIFE_GSH = [[8.5, 2.7], [3.6, 1.3], [4.2, 1.5]];       // ground shadow rx, ry by kind (deer, crab, crow)
+function pbDrawLifeEnt(e, t) {
+  const t0 = performance.now();
+  const spr = pbLifeSpriteOr(e.sp, e.fr, e.fc, e.v);
+  if (spr) {
+    const was = ctx.globalAlpha;
+    if (e.al < 1) ctx.globalAlpha = was * e.al;
+    const sh = PB_LIFE_GSH[e.sp];
+    const lift = e.alt > 0 ? Math.min(1, e.alt / 8) : 0;
+    pbLifeShadow(e.sx + 1.5, e.sy + e.alt + 0.5, sh[0] * (1 - 0.25 * lift), sh[1] * (1 - 0.25 * lift), 1 - 0.3 * lift);
+    pbDraw(ctx, spr, e.sx, e.sy);
+    ctx.globalAlpha = was;
+    pbLifeCountOne(e);
+  }
+  pbLifeMsAcc += performance.now() - t0;
+}
+function pbDrawLifeWater(minX, maxX, minY, maxY, t, w, h) {
+  const t0 = performance.now();
+  pbLifeEnsure(minX, maxX, minY, maxY, t);
+  const L = pbLifeWaterL;
+  if (L.length) {
+    const was = ctx.globalAlpha, base = 0.34 * (1 - 0.4 * pbLife_Night);
+    for (let i = 0; i < L.length; i++) {
+      const c = L[i], spr = pbLifeSpriteOr(PB_LIFE_FISH, c.fr, c.fc, c.v);
+      if (!spr) continue;
+      ctx.globalAlpha = Math.min(0.5, base * c.al);
+      pbDraw(ctx, spr, c.sx, c.sy);
+      pbLifeCountOne(c);
+    }
+    ctx.globalAlpha = was;
+  }
+  pbLifeMsAcc += performance.now() - t0;
+}
+function pbDrawLifeAir(minX, maxX, minY, maxY, t, w, h) {
+  const t0 = performance.now();
+  pbLifeEnsure(minX, maxX, minY, maxY, t);
+  const L = pbLifeAirL;
+  if (L.length) {
+    const was = ctx.globalAlpha, smooth = ctx.imageSmoothingEnabled;
+    /* shadows first, so no bird's shadow lies over another bird */
+    for (let i = 0; i < L.length; i++) {
+      const c = L[i];
+      if (c.sp === PB_LIFE_BEE) continue;
+      const high = c.sp === PB_LIFE_GULL || c.sp === PB_LIFE_CROW, k = high ? Math.min(1, 0.55 + c.alt / 220) : 0.5;
+      const gx = c.sx + 2 + SUN.dx * c.alt * 0.12, gy = c.sy + c.alt + SUN.dy * c.alt * 0.06;
+      ctx.globalAlpha = was * c.al;
+      pbLifeShadow(gx, gy, high ? 7 / k : 3.2, high ? 2.6 / k : 1.2, high ? 0.8 : 0.5);
+      if (high) pbLifeShadow(gx, gy, 4 / k, 1.5 / k, 0.7);
+    }
+    ctx.globalAlpha = was;
+    ctx.imageSmoothingEnabled = false;
+    const q = pbLifePx;
+    for (let i = 0; i < L.length; i++) {
+      const c = L[i];
+      if (c.sp === PB_LIFE_BEE) {
+        /* a bee is three art pixels and a wing: a flat draw, snapped to the art grid */
+        let x = Math.round((c.sx + renderShX) * VIEW_SCALE) / VIEW_SCALE - renderShX, y = Math.round((c.sy + renderShY) * VIEW_SCALE) / VIEW_SCALE - renderShY;
+        x = Math.round(x / q) * q; y = Math.round(y / q) * q;
+        ctx.globalAlpha = was * c.al;
+        ctx.fillStyle = "rgba(20,32,44,0.16)"; ctx.fillRect(x - q, y + c.alt + q, q * 3, q);
+        ctx.fillStyle = c.fr ? "#eef6f8" : "#c9dde4"; ctx.fillRect(x - q * (c.fr ? 1 : 0), y - q, q, q); ctx.fillRect(x + q, y - q, q, q);
+        ctx.fillStyle = "#f2c22a"; ctx.fillRect(x - q, y, q, q); ctx.fillRect(x + q, y, q, q); ctx.fillRect(x, y + q, q, q);
+        ctx.fillStyle = "#2a2018"; ctx.fillRect(x, y, q, q); ctx.fillRect(x - q, y + q, q, q); ctx.fillRect(x + q, y + q, q, q);
+        ctx.globalAlpha = was;
+        pbLifeCountOne(c);
+        continue;
+      }
+      const spr = pbLifeSpriteOr(c.sp, c.fr, c.fc, c.v);
+      if (!spr) continue;
+      if (c.al < 1) ctx.globalAlpha = was * c.al;
+      pbDraw(ctx, spr, c.sx, c.sy);
+      ctx.globalAlpha = was;
+      pbLifeCountOne(c);
+    }
+    ctx.imageSmoothingEnabled = smooth;
+  }
+  pbLifeMsAcc += performance.now() - t0;
+}
+
+/* ---------------------------------------------------------------------
+   HARNESS
+   --------------------------------------------------------------------- */
+function debugPbLifeInfo() {
+  const by = {};
+  for (let i = 0; i < 7; i++) by[PB_LIFE_NAMES[i]] = pbLifeCount[i];
+  let fl = 0, fleeNow = 0;
+  for (const L of pbLifeLocal.values()) { fl++; if (L.fl || L.kind === 2) fleeNow++; }
+  const list = [];
+  for (let i = 0; i < pbLifeLive.length && i < 40; i++) { const c = pbLifeLive[i]; list.push({ sp: PB_LIFE_NAMES[c.sp], x: +c.x.toFixed(2), y: +c.y.toFixed(2), alt: +c.alt.toFixed(1), fr: c.fr, lay: c.lay, d2: +c.d2.toFixed(1) }); }
+  return { cap: PB_LIFE_CAP, drawnLastFrame: pbLifeDrawn, bySpecies: by, fleeing: fl, fleeingNow: fleeNow,
+           candidates: pbLifeCandLast, plans: pbLifePlans.size, local: pbLifeLocal.size, defs: pbLifeDefs.filter(Boolean).length, builds: pbLifeBuildsLast,
+           msFrame: +pbLifeMsLast.toFixed(3), msAvg: +pbLifeMsEMA.toFixed(3), list };
+}
+/* test hook: where a creature of a kind is right now in the live list (never used by the game) */
+function debugPbLifeFind(name) {
+  const k = PB_LIFE_NAMES.indexOf(name), out = [];
+  for (let i = 0; i < pbLifeLive.length; i++) if (pbLifeLive[i].sp === k) out.push({ x: pbLifeLive[i].x, y: pbLifeLive[i].y, alt: pbLifeLive[i].alt });
+  return out;
+}
+
+/*@@S4_AIR@@*/
+/* =====================================================================
+   Living World S4 — WATER, LIGHT AND AIR
+   The shore, the sun on the water, the light under the trees and the air
+   between them. Everything here is a flat fill or a hard stroke; a soft
+   falloff is a stack of concentric flat shapes at low alpha, never a
+   gradient. Every effect is a pure function of the WORLD clock
+   (WIND.tS), the day and tile hashes, so two clients see the same swash,
+   the same glint and the same mist drifting the same way, and nothing is
+   sent anywhere. Reduce motion draws the still version (static light,
+   foam without a tide) or nothing at all (glints); a biome whose
+   PIXEL_BIOMES switch is off gets none of it; nothing is drawn in an
+   interior. Static lists (where the shore is, which tiles dapple, where
+   a glow mushroom stands) are built once per 16x16 chunk, as the tufts
+   are, so a frame walks a few dozen items and never the whole map.
+   ===================================================================== */
+const PB_AIR_CH = 16, PB_AIR_CHUNKS_MAX = 140, PB_AIR_BUILDS = 4;       // chunk side, chunks kept, builds a frame
+const PB_AIR_SHIFT = HZ / (2 * IH2);        // a drop of HZ px, in tiles along either world axis: 0.727 (FOAM_FRONT_T = 1 - this)
+const PB_AIR_TIDE_S = 14, PB_AIR_TIDE_A = 0.12, PB_AIR_TIDE_SLOPE = 0.09;   // TUNABLE: tide period (s), swash (tiles), phase per tile along a shore
+const PB_AIR_LV = 8, PB_AIR_SEG_CAP = 96, PB_AIR_POLY_CAP = 96;        // foam alpha levels, per-level batch sizes
+const PB_AIR_GLINT_CAP = 40, PB_AIR_GLINT_S = 0.6;                       // TUNABLE: most glints on screen, life of one (s)
+const PB_AIR_DAPPLE_CAP = 96;                                            // TUNABLE: most light patches on the forest floor
+const PB_AIR_SHAFT_CAP = 6;                                              // TUNABLE: most light shafts on screen
+const PB_AIR_MIST_CELL = 8, PB_AIR_MIST_CAP = 54, PB_AIR_MIST_CYCLE = 96;   // TUNABLE: mist cell (tiles), most puffs, life of a bank (s)
+const PB_AIR_GLOW_CAP = 24;                                              // TUNABLE: most glow mushrooms lit at once
+
+const pbAirChunks = new Map();
+const pbAirCells = new Map();
+let pbAirBuilds = 0;
+const pbAirF = { no: -1, tS: 0, dayT: 0, na: 0, dusk: 0, sun: 0, low: 0, moon: 0, still: false, S: 1, shX: 0, shY: 0 };
+const pbAirSt = { foamSE: 0, foamNW: 0, wet: 0, glints: 0, glintCands: 0, dapples: 0, shafts: 0, mist: 0, glow: 0, lights: 0,
+                  ms: 0, msAcc: 0, msAvg: 0, msMax: 0, frames: 0, builds: 0, petalSpawns: 0, streakSpawns: 0 };
+
+/* ---- palettes: strings built once, so a frame builds none ---- */
+const PB_AIR_FOAM_A = [], PB_AIR_FOAM_B = [];
+for (let k = 0; k < PB_AIR_LV; k++) {                    // the existing foam's own white, at its own 0.72 / 0.30 of the pulse 0.32..0.92
+  const p = 0.32 + 0.6 * k / (PB_AIR_LV - 1);
+  PB_AIR_FOAM_A.push("rgba(238,248,250," + (0.72 * p).toFixed(3) + ")");
+  PB_AIR_FOAM_B.push("rgba(238,248,250," + (0.30 * p).toFixed(3) + ")");
+}
+const PB_AIR_WET = [], PB_AIR_GL_W = [], PB_AIR_GL_C = [], PB_AIR_GL_M = [], PB_AIR_MIST = [];
+for (let k = 1; k <= 4; k++) PB_AIR_WET.push("rgba(84,66,40," + (0.05 * k).toFixed(3) + ")");
+for (let k = 0; k < 8; k++) {
+  const a = (k + 1) / 8;
+  PB_AIR_GL_W.push("rgba(252,254,255," + (0.92 * a).toFixed(3) + ")");
+  PB_AIR_GL_C.push("rgba(206,244,250," + (0.92 * a).toFixed(3) + ")");
+  PB_AIR_GL_M.push("rgba(190,216,255," + (0.6 * a).toFixed(3) + ")");
+}
+for (let k = 1; k <= 5; k++) PB_AIR_MIST.push("rgba(168,190,188," + (0.014 * k).toFixed(3) + ")");
+
+/* batches: flat typed arrays per alpha level, reused every frame */
+const pbAirSegA = [], pbAirSegB = [], pbAirPoly = [];
+for (let k = 0; k < PB_AIR_LV; k++) { pbAirSegA.push(new Float32Array(PB_AIR_SEG_CAP * 4)); pbAirSegB.push(new Float32Array(PB_AIR_SEG_CAP * 4)); }
+for (let k = 0; k < 4; k++) pbAirPoly.push(new Float32Array(PB_AIR_POLY_CAP * 8));
+const pbAirNA = new Int16Array(PB_AIR_LV), pbAirNB = new Int16Array(PB_AIR_LV), pbAirNP = new Int16Array(4);
+const pbAirGl = new Float32Array(160 * 4);               // glint candidates: sx, sy, level, colour
+const pbAirDap = [];                                     // dapples, bucketed by alpha: x, y, rx
+for (let k = 0; k < 4; k++) pbAirDap.push(new Float32Array(PB_AIR_DAPPLE_CAP * 3));
+const pbAirNDap = new Int16Array(4);
+const pbAirGlowX = new Float32Array(PB_AIR_GLOW_CAP), pbAirGlowY = new Float32Array(PB_AIR_GLOW_CAP),
+      pbAirGlowZ = new Float32Array(PB_AIR_GLOW_CAP), pbAirGlowP = new Float32Array(PB_AIR_GLOW_CAP);
+let pbAirGlowN = 0;
+const pbAirLightPool = [];
+for (let k = 0; k < PB_AIR_GLOW_CAP; k++) pbAirLightPool.push({ x: 0, y: 0, z: 0, r: 30, a: 0.5, col: "rgba(110,236,208,A)" });
+const pbAirMistX = new Float32Array(PB_AIR_MIST_CAP), pbAirMistY = new Float32Array(PB_AIR_MIST_CAP),
+      pbAirMistRX = new Float32Array(PB_AIR_MIST_CAP), pbAirMistRY = new Float32Array(PB_AIR_MIST_CAP),
+      pbAirMistL = new Uint8Array(PB_AIR_MIST_CAP);
+const PB_AIR_Q = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]];
+const pbAirShaftC = new Float32Array(32 * 5);            // shaft candidates: tx, ty, z, dist, ph
+
+/* ---------------------------------------------------------------------
+   THE FRAME: the numbers every effect reads, worked out once a frame.
+   `sun` is the day light that reaches the ground: gone at night, under a
+   heavy cloud, and in rain and fog; `low` is how low the sun stands
+   (0 noon, 1 at the horizon); `moon` is the night's share.
+   --------------------------------------------------------------------- */
+function pbAirFrame(t) {
+  const f = pbAirF;
+  if (f.no === pbFrameNo) return f;
+  const st = pbAirSt;
+  st.ms = st.msAcc; st.msAcc = 0; st.frames++;
+  st.msAvg += (st.ms - st.msAvg) * 0.04; if (st.ms > st.msMax) st.msMax = st.ms;
+  f.no = pbFrameNo; pbAirBuilds = 0;
+  f.tS = WIND.tS; f.still = !!SETTINGS.reduceMotion;
+  const dayT = getDayT(), na = nightAlpha(dayT), wk = WIND.kind;
+  f.dayT = dayT; f.na = na; f.dusk = duskGlow(dayT);
+  const wx = (wk === "rain" || wk === "fog") ? 0 : wk === "snow" ? 0.35 : wk === "ash" ? 0.45 : 1;
+  const cl = Math.min(1, SUN.alpha / 0.22);
+  f.sun = (1 - Math.min(1, na * 3)) * wx * cl;
+  f.low = Math.abs(Math.cos(Math.PI * Math.min(1, dayT / 0.55)));
+  f.moon = Math.max(0, Math.min(1, (na - 0.3) / 0.5)) * ((wk === "rain" || wk === "fog") ? 0 : 1);
+  f.S = VIEW_SCALE; f.shX = renderShX; f.shY = renderShY;
+  return f;
+}
+function pbAirTally(t0) { pbAirSt.msAcc += performance.now() - t0; }
+/* a position snapped to the backing pixel grid, the way the forge sprites are */
+function pbAirSnapX(x) { return Math.round((x + pbAirF.shX) * pbAirF.S) / pbAirF.S - pbAirF.shX; }
+function pbAirSnapY(y) { return Math.round((y + pbAirF.shY) * pbAirF.S) / pbAirF.S - pbAirF.shY; }
+
+/* ---------------------------------------------------------------------
+   THE TIDE. One slow swash for every shore, on the world clock: how far
+   the foam has run up the beach, in tiles along the edge normal, + toward
+   the land, about -0.12..0.12 (a few px: a tile of world is ~20 px across
+   an edge). The phase slips a little per tile along a shore, so the swash
+   rolls along the coast instead of the whole sea breathing at once. The
+   existing north and west foam reads this too (see the patch); `lag`
+   trails a second line behind the first so the band widens and narrows.
+   Reduce motion: the foam stays where it was.
+   --------------------------------------------------------------------- */
+function pbAirTideTh(tx, ty, lag) { return 6.2832 * WIND.tS / PB_AIR_TIDE_S + (tx + ty) * PB_AIR_TIDE_SLOPE - (lag || 0); }
+function pbAirTide(tx, ty, lag) {
+  if (SETTINGS.reduceMotion || !PIXEL_BIOMES.coast) return 0;     // the coast's switch also takes the tide off the existing foam
+  return PB_AIR_TIDE_A * Math.sin(pbAirTideTh(tx, ty, lag));
+}
+/* how wet the sand is: 0 while the foam is at its highest, widening as it
+   slides back, and drying off over the rest of the cycle before the next swash */
+function pbAirWet(th) {
+  let phi = (th - 1.5708) / 6.2832; phi -= Math.floor(phi);
+  const retreat = 0.5 - 0.5 * Math.sin(th);
+  return Math.min(1, 2.5 * retreat * Math.pow(1 - phi, 1.5));
+}
+
+/* ---------------------------------------------------------------------
+   STATIC LISTS, once per chunk (terrain does not change)
+   --------------------------------------------------------------------- */
+function pbAirChunk(cx, cy) {
+  const key = cx * 65536 + cy;
+  let C = pbAirChunks.get(key);
+  if (C) return C;
+  if (pbAirBuilds >= PB_AIR_BUILDS) return null;
+  pbAirBuilds++; pbAirSt.builds++;
+  const x0 = cx * PB_AIR_CH, y0 = cy * PB_AIR_CH;
+  const water = [], shore = [], dap = [], shaft = [], glow = [];
+  const props = typeof PB_PROPS !== "undefined" ? PB_PROPS.darkforest : null;
+  const propP = typeof PB_PROP_P !== "undefined" ? PB_PROP_P.darkforest : 0;
+  for (let ty = y0; ty < y0 + PB_AIR_CH; ty++) for (let tx = x0; tx < x0 + PB_AIR_CH; tx++) {
+    if (tx < 0 || ty < 0 || tx >= N || ty >= N) continue;
+    const b = biomeAt(tx, ty);
+    if (b === B.SHALLOW || b === B.WATER || b === B.DEEP) {
+      water.push(tx, ty);
+      if (b === B.SHALLOW) {
+        const hN = heightAt(tx, ty - 1), hW = heightAt(tx - 1, ty), hS = heightAt(tx, ty + 1), hE = heightAt(tx + 1, ty);
+        /* 1 land N, 2 land W (the existing foam's own test); 4 / 8 land S / E at beach level, where the
+           shore is seen across the water; 16 / 32 land E / S at any height (that edge's front part is
+           hidden); 64 water W, 128 water N (so the shore line may run on over the next tile) */
+        const m = (hN >= 0 ? 1 : 0) | (hW >= 0 ? 2 : 0) | (hS === 0 ? 4 : 0) | (hE === 0 ? 8 : 0)
+                | (hE >= 0 ? 16 : 0) | (hS >= 0 ? 32 : 0) | (hW < 0 ? 64 : 0) | (hN < 0 ? 128 : 0);
+        if (m & 15) shore.push(tx, ty, m);
+      }
+    } else if (b === B.FOREST) {
+      const z = groundZ(tx + 0.5, ty + 0.5);
+      if (hash2(tx, ty, 3301) < 0.11) dap.push(tx, ty, 0, z);
+      if (hash2(tx, ty, 3311) < 1 / 70) shaft.push(tx, ty, z);
+    } else if (b === B.DARKFOREST) {
+      const z = groundZ(tx + 0.5, ty + 0.5);
+      if (hash2(tx, ty, 3301) < 0.03) dap.push(tx, ty, 1, z);
+      /* the core's own test for what stands on this tile (pbGroundProps), repeated so the glow sits on the
+         mushrooms it belongs to */
+      if (props && hash2(tx, ty, 1931) <= propP && props[(hash2(tx, ty, 1933) * props.length) | 0] === "glowshrooms"
+          && !(typeof arenaFloorAt === "function" && arenaFloorAt(tx, ty, b))
+          && distToSeg(tx + 0.5, ty + 0.5, SPAWN.x, SPAWN.y, SPAWN_FORGE.x, SPAWN_FORGE.y) >= 1.2)
+        glow.push(tx, ty, z, hash2(tx, ty, 3331));
+    }
+  }
+  C = { water: Int32Array.from(water), shore: Int32Array.from(shore), dap: Float32Array.from(dap),
+        shaft: Float32Array.from(shaft), glow: Float32Array.from(glow) };
+  pbAirChunks.set(key, C);
+  if (pbAirChunks.size > PB_AIR_CHUNKS_MAX) pbAirChunks.delete(pbAirChunks.keys().next().value);
+  return C;
+}
+/* a water-plane point the land in front of it hides: land top faces stand HZ above the water, so the
+   tile a point is hidden by is the one at (x, y) + PB_AIR_SHIFT, and a plateau one step higher hides twice that */
+function pbAirHidden(X, Y) {
+  if (heightAt(Math.floor(X + PB_AIR_SHIFT), Math.floor(Y + PB_AIR_SHIFT)) >= 0) return true;
+  return heightAt(Math.floor(X + 2 * PB_AIR_SHIFT), Math.floor(Y + 2 * PB_AIR_SHIFT)) >= 1;
+}
+
+/* ---------------------------------------------------------------------
+   WATER: foam on the south and east shores, the tide's wet band, and the
+   sun (or the moon) glinting on the surface. Called by render() right
+   after the existing water pass.
+   --------------------------------------------------------------------- */
+function pbDrawWaterExtras(minX, maxX, minY, maxY, t, w, h) {
+  const t0 = performance.now(), st = pbAirSt;
+  st.foamSE = 0; st.foamNW = 0; st.wet = 0; st.glints = 0; st.glintCands = 0;
+  if (inInterior() || !PIXEL_BIOMES.coast) { pbAirFrame(t); pbAirTally(t0); return; }
+  const f = pbAirFrame(t);
+  camOffset();
+  const ox = camOX, oy = camOY, still = f.still;
+  const c0x = Math.floor(minX / PB_AIR_CH), c1x = Math.floor(maxX / PB_AIR_CH), c0y = Math.floor(minY / PB_AIR_CH), c1y = Math.floor(maxY / PB_AIR_CH);
+  ctx.save();
+
+  /* ---- shores ---- */
+  pbAirNA.fill(0); pbAirNB.fill(0); pbAirNP.fill(0);
+  for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
+    const C = pbAirChunk(cx, cy);
+    if (!C) continue;
+    const L = C.shore;
+    for (let i = 0; i < L.length; i += 3) {
+      const tx = L[i], ty = L[i + 1], m = L[i + 2];
+      const sx = ox + (tx - ty) * IW2, sy = oy + (tx + ty + 1) * IH2;
+      if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 90) continue;
+      /* the existing foam's own pulse (one brightness per run of FOAM_RUN tiles), in 8 steps */
+      const pulse = still ? 0.62 : 0.62 + Math.sin(t / 700 + Math.floor((tx + ty) / FOAM_RUN) * 1.7) * 0.3;
+      let lv = Math.round((pulse - 0.32) / 0.6 * (PB_AIR_LV - 1));
+      lv = lv < 0 ? 0 : lv > PB_AIR_LV - 1 ? PB_AIR_LV - 1 : lv;
+      const th = pbAirTideTh(tx, ty, 0);
+      const td = still ? 0 : PB_AIR_TIDE_A * Math.sin(th), td2 = still ? 0 : PB_AIR_TIDE_A * Math.sin(th - 0.6);
+      const wet = still ? 0 : pbAirWet(th);
+      let wl = wet < 0.05 ? -1 : Math.min(3, Math.floor(wet * 4));
+      if (m & 4) {                   // land to the SOUTH: its back edge A -> B, seen from across the water
+        const ax = ox + (tx - ty - 1) * IW2, ay = oy + (tx + ty + 1) * IH2;
+        const s0 = (m & 64) ? 0 : PB_AIR_SHIFT;
+        let ob = 0.07 - td, ob2 = 0.25 - td2;
+        pbAirSeg(pbAirSegA, pbAirNA, lv, ax + IW2 * (s0 + ob), ay + IH2 * (s0 - ob), ax + IW2 * (1 + ob), ay + IH2 * (1 - ob));
+        pbAirSeg(pbAirSegB, pbAirNB, lv, ax + IW2 * (s0 + ob2), ay + IH2 * (s0 - ob2), ax + IW2 * (1 + ob2), ay + IH2 * (1 - ob2));
+        st.foamSE++;
+        if (wl >= 0) {               // wet sand along the beach's edge, behind the foam that has gone back
+          const dw = 0.15 * wet;
+          pbAirQuad(wl, ax + IW2 * s0, ay + IH2 * s0, ax + IW2, ay + IH2, ax + IW2 - IW2 * dw, ay + IH2 + IH2 * dw, ax + IW2 * s0 - IW2 * dw, ay + IH2 * s0 + IH2 * dw);
+          st.wet++;
+        }
+      }
+      if (m & 8) {                   // land to the EAST
+        const px = ox + (tx + 1 - ty) * IW2, py = oy + (tx + 1 + ty) * IH2;
+        const s0 = (m & 128) ? 0 : PB_AIR_SHIFT;
+        let ob = 0.07 - td, ob2 = 0.25 - td2;
+        pbAirSeg(pbAirSegA, pbAirNA, lv, px - IW2 * (s0 + ob), py + IH2 * (s0 - ob), px - IW2 * (1 + ob), py + IH2 * (1 - ob));
+        pbAirSeg(pbAirSegB, pbAirNB, lv, px - IW2 * (s0 + ob2), py + IH2 * (s0 - ob2), px - IW2 * (1 + ob2), py + IH2 * (1 - ob2));
+        st.foamSE++;
+        if (wl >= 0) {
+          const dw = 0.15 * wet;
+          pbAirQuad(wl, px - IW2 * s0, py + IH2 * s0, px - IW2, py + IH2, px - IW2 + IW2 * dw, py + IH2 + IH2 * dw, px - IW2 * s0 + IW2 * dw, py + IH2 * s0 + IH2 * dw);
+          st.wet++;
+        }
+      }
+      if (wl >= 0 && (m & 3)) {      // the existing north and west foam: the wet foot of the bank above it
+        const bx = ox + (tx - ty) * IW2, by = oy + (tx + ty) * IH2 + HZ, hw = 4.5 * wet;
+        if (m & 1) {
+          const nEnd = (m & 16) ? FOAM_FRONT_T : 1;
+          pbAirQuad(wl, bx, by, bx + IW2 * nEnd, by + IH2 * nEnd, bx + IW2 * nEnd, by + IH2 * nEnd - hw, bx, by - hw);
+          st.wet++;
+        }
+        if (m & 2) {
+          const wEnd = (m & 32) ? FOAM_FRONT_T : 1;
+          pbAirQuad(wl, bx, by, bx - IW2 * wEnd, by + IH2 * wEnd, bx - IW2 * wEnd, by + IH2 * wEnd - hw, bx, by - hw);
+          st.wet++;
+        }
+      }
+      if (m & 3) st.foamNW += ((m & 1) ? 1 : 0) + ((m & 2) ? 1 : 0);
+    }
+  }
+  /* wet sand first, foam over it */
+  for (let k = 0; k < 4; k++) {
+    const n = pbAirNP[k];
+    if (!n) continue;
+    const a = pbAirPoly[k];
+    ctx.fillStyle = PB_AIR_WET[k];
+    ctx.beginPath();
+    for (let j = 0; j < n * 8; j += 8) {
+      ctx.moveTo(a[j], a[j + 1]); ctx.lineTo(a[j + 2], a[j + 3]); ctx.lineTo(a[j + 4], a[j + 5]); ctx.lineTo(a[j + 6], a[j + 7]); ctx.closePath();
+    }
+    ctx.fill();
+  }
+  if (st.foamSE) {
+    for (let pass = 0; pass < 2; pass++) {       // the fainter outer line first, then the bright one, as the existing foam does
+      const N2 = pass ? pbAirNA : pbAirNB, buf = pass ? pbAirSegA : pbAirSegB, sty = pass ? PB_AIR_FOAM_A : PB_AIR_FOAM_B;
+      ctx.lineWidth = pass ? 2.4 : 1.6;
+      for (let k = 0; k < PB_AIR_LV; k++) {
+        const n = N2[k];
+        if (!n) continue;
+        const a = buf[k];
+        ctx.strokeStyle = sty[k];
+        ctx.beginPath();
+        for (let j = 0; j < n * 4; j += 4) { ctx.moveTo(a[j], a[j + 1]); ctx.lineTo(a[j + 2], a[j + 3]); }
+        ctx.stroke();
+      }
+    }
+  }
+
+  /* ---- glints: the sun (or moon) on the surface ---- */
+  if (!still && (f.sun > 0.03 || f.moon > 0.03)) {
+    const day = f.sun > 0.03;
+    /* a tile has a glint in a slot of PB_AIR_GLINT_S seconds with this chance; the sun low in the sky
+       puts far more on the water than the sun overhead */
+    const P = day ? (0.012 + 0.062 * Math.pow(f.low, 1.2)) * f.sun : 0.016 * f.moon;
+    const u0 = f.tS / PB_AIR_GLINT_S;
+    let n = 0;
+    for (let cy = c0y; cy <= c1y && n < 156; cy++) for (let cx = c0x; cx <= c1x && n < 156; cx++) {
+      const C = pbAirChunk(cx, cy);
+      if (!C) continue;
+      const L = C.water;
+      for (let i = 0; i < L.length; i += 2) {
+        const tx = L[i], ty = L[i + 1];
+        const u = u0 + hash2(tx, ty, 3511) * 8, slot = Math.floor(u), s = slot & 1023;
+        if (hash2(tx, ty, 3517 + s) >= P) continue;
+        const X = tx + 0.12 + 0.76 * hash2(tx, ty, 3523 + s), Y = ty + 0.12 + 0.76 * hash2(tx, ty, 3529 + s);
+        const gx = ox + (X - Y) * IW2, gy = oy + (X + Y) * IH2 + HZ;
+        if (gx < -4 || gx > w + 4 || gy < -4 || gy > h + 4) continue;
+        const e = Math.sin(Math.PI * (u - slot));            // appears and fades over its slot
+        if (e < 0.14) continue;
+        const lv = Math.max(0, Math.min(7, Math.round(e * e * 8) - 1));
+        if (pbAirHidden(X, Y)) continue;                      // behind the land in front of the water
+        const o = n * 4;
+        pbAirGl[o] = gx; pbAirGl[o + 1] = gy; pbAirGl[o + 2] = lv;
+        pbAirGl[o + 3] = day ? (hash2(tx, ty, 3541 + s) < 0.35 ? 1 : 0) : 2;
+        n++;
+        if (n >= 156) break;
+      }
+    }
+    st.glintCands = n;
+    const draw = Math.min(n, PB_AIR_GLINT_CAP), S = f.S, u1 = Math.max(1, Math.round(S)) / S;   // one logical px, on the device grid
+    let lastKey = -1;
+    for (let k = 0; k < draw; k++) {
+      const o = (n > draw ? Math.floor(k * n / draw) : k) * 4;     // over the cap: an even pick through the list, not the first rows
+      const lv = pbAirGl[o + 2] | 0, col = pbAirGl[o + 3] | 0, key = col * 8 + lv;
+      if (key !== lastKey) { ctx.fillStyle = col === 2 ? PB_AIR_GL_M[lv] : col === 1 ? PB_AIR_GL_C[lv] : PB_AIR_GL_W[lv]; lastKey = key; }
+      const x = pbAirSnapX(pbAirGl[o]), y = pbAirSnapY(pbAirGl[o + 1]);
+      if (lv >= 5) {                                               // a bright one: a small plus
+        ctx.fillRect(x - u1, y, u1 * 3, u1); ctx.fillRect(x, y - u1, u1, u1 * 3);
+      } else ctx.fillRect(x, y, u1 * 2, u1);
+    }
+    st.glints = draw;
+  }
+  ctx.restore();
+  pbAirTally(t0);
+}
+function pbAirSeg(buf, cnt, lv, x0, y0, x1, y1) {
+  const n = cnt[lv];
+  if (n >= PB_AIR_SEG_CAP) return;
+  const a = buf[lv], o = n * 4;
+  a[o] = x0; a[o + 1] = y0; a[o + 2] = x1; a[o + 3] = y1;
+  cnt[lv] = n + 1;
+}
+function pbAirQuad(lv, x0, y0, x1, y1, x2, y2, x3, y3) {
+  const n = pbAirNP[lv];
+  if (n >= PB_AIR_POLY_CAP) return;
+  const a = pbAirPoly[lv], o = n * 8;
+  a[o] = x0; a[o + 1] = y0; a[o + 2] = x1; a[o + 3] = y1; a[o + 4] = x2; a[o + 5] = y2; a[o + 6] = x3; a[o + 7] = y3;
+  pbAirNP[lv] = n + 1;
+}
+
+/* ---------------------------------------------------------------------
+   GROUND LIGHT: sun dappled through the forest canopy, and the Dark
+   Forest's glow mushrooms breathing. After the tufts, before everything
+   that stands up.
+   --------------------------------------------------------------------- */
+function pbDrawGroundLight(minX, maxX, minY, maxY, t, w, h) {
+  const t0 = performance.now(), st = pbAirSt;
+  st.dapples = 0; st.glow = 0; st.lights = 0; pbAirGlowN = 0;
+  if (inInterior()) { pbAirFrame(t); pbAirTally(t0); return; }
+  const wantF = PIXEL_BIOMES.forest, wantD = PIXEL_BIOMES.darkforest;
+  if (!wantF && !wantD) { pbAirFrame(t); pbAirTally(t0); return; }
+  const f = pbAirFrame(t);
+  camOffset();
+  const ox = camOX, oy = camOY, still = f.still, tS = f.tS;
+  const c0x = Math.floor(minX / PB_AIR_CH), c1x = Math.floor(maxX / PB_AIR_CH), c0y = Math.floor(minY / PB_AIR_CH), c1y = Math.floor(maxY / PB_AIR_CH);
+  const lightOn = f.sun > 0.04;
+  const glowGain = 0.26 + 0.74 * Math.max(f.na, f.dusk * 0.9);       // faint by day, strong at dusk and night
+  pbAirNDap.fill(0);
+  const amp = WIND.amp;
+  /* the light itself: warm, going amber as the sun goes down; the Dark Forest's, rare, is cold */
+  const warm = Math.min(1, f.low * 0.45 + f.dusk * 0.8);
+  const wr = 255, wg = Math.round(240 - 40 * warm), wb = Math.round(158 - 46 * warm);
+  let dn = 0;
+  for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
+    const C = pbAirChunk(cx, cy);
+    if (!C) continue;
+    if (lightOn) {
+      const L = C.dap;
+      for (let i = 0; i < L.length && dn < PB_AIR_DAPPLE_CAP; i += 4) {
+        const tx = L[i], ty = L[i + 1], dark = L[i + 2] === 1;
+        if (dark ? !wantD : !wantF) continue;
+        const sx0 = ox + (tx - ty) * IW2;
+        if (sx0 < -50 || sx0 > w + 50) continue;
+        const sy0 = oy + (tx + ty + 1) * IH2 - L[i + 3];
+        if (sy0 < -30 || sy0 > h + 40) continue;
+        const np = hash2(tx, ty, 3303) < 0.3 ? 2 : 1;
+        for (let k = 0; k < np && dn < PB_AIR_DAPPLE_CAP; k++) {
+          const u = 0.2 + 0.6 * hash2(tx, ty, 3305 + k * 4), v = 0.2 + 0.6 * hash2(tx, ty, 3307 + k * 4);
+          const X = tx + u, Y = ty + v, ph = hash2(tx, ty, 3309 + k * 4);
+          let sx = ox + (X - Y) * IW2, sy = oy + (X + Y) * IH2 - L[i + 3];
+          let a = 0.6 + 0.4 * (1 - f.low);                   // strongest with the sun high, when it comes straight down
+          if (!still) {
+            const g = windGust(X, Y) * amp;
+            sx += windLean(X, Y) * 2.6 + Math.sin(tS * 0.55 + ph * 40) * 0.8;       // the canopy moves, the light moves with it
+            sy += Math.sin(tS * 0.47 + ph * 31) * 0.35;
+            a *= 0.8 + 0.12 * Math.sin(tS * (1.1 + ph * 0.9) + ph * 17) + 0.4 * g;   // shimmer, and a gust through the leaves
+          }
+          a *= f.sun * (dark ? 0.55 : 1);
+          const lv = a < 0.2 ? -1 : Math.min(3, Math.floor(a * 3.2));
+          if (lv < 0) continue;
+          const o = pbAirNDap[lv] * 3;
+          if (pbAirNDap[lv] >= PB_AIR_DAPPLE_CAP) continue;
+          const bufD = pbAirDap[lv];
+          bufD[o] = sx; bufD[o + 1] = sy; bufD[o + 2] = (dark ? 7 : 5 + 6 * hash2(tx, ty, 3319 + k)) * (0.9 + 0.2 * ph);
+          pbAirNDap[lv]++; dn++;
+        }
+      }
+    }
+    if (wantD) {                                              // glow mushrooms
+      const L = C.glow;
+      for (let i = 0; i < L.length; i += 4) {
+        const tx = L[i], ty = L[i + 1];
+        const ex = (hash2(tx, ty, 1939) - 0.5) * IW2 * 0.5, ey = (hash2(tx, ty, 1941) - 0.5) * IH2 * 0.4;
+        const sx = ox + (tx - ty) * IW2 + ex, sy = oy + (tx + ty + 1) * IH2 - L[i + 2] + ey;
+        if (sx < -40 || sx > w + 40 || sy < -30 || sy > h + 40) continue;
+        if (pbAirGlowN >= PB_AIR_GLOW_CAP) break;
+        const p = still ? 0.6 : 0.5 + 0.5 * Math.sin(tS * 0.9 + L[i + 3] * 6.2832 + hash2(tx, ty, 3335) * 3);   // a slow breath per mushroom patch
+        const g = glowGain * (0.4 + 0.6 * p);
+        /* the three flat rings, largest first, on the ground the mushrooms stand on */
+        ctx.fillStyle = "rgba(64,214,186," + (0.11 * g).toFixed(3) + ")";
+        ctx.beginPath(); ctx.ellipse(sx, sy, 17, 8.5, 0, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = "rgba(96,232,204," + (0.14 * g).toFixed(3) + ")";
+        ctx.beginPath(); ctx.ellipse(sx, sy - 0.5, 10.5, 5.2, 0, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = "rgba(176,252,230," + (0.22 * g).toFixed(3) + ")";
+        ctx.beginPath(); ctx.ellipse(sx, sy - 1.5, 5, 2.5, 0, 0, 6.2832); ctx.fill();
+        /* the world position of the cap, for the night's lights (see pbAirLights) */
+        const k = pbAirGlowN++;
+        pbAirGlowX[k] = tx + 0.5 + (ex / IW2 + ey / IH2) * 0.5; pbAirGlowY[k] = ty + 0.5 + (ey / IH2 - ex / IW2) * 0.5;
+        pbAirGlowZ[k] = L[i + 2] + 3; pbAirGlowP[k] = 0.35 + 0.65 * p;
+      }
+    }
+  }
+  st.glow = pbAirGlowN;
+  if (dn) {
+    ctx.save();
+    for (let lv = 0; lv < 4; lv++) {
+      const n = pbAirNDap[lv];
+      if (!n) continue;
+      const a = pbAirDap[lv], al = (0.085 + 0.055 * lv).toFixed(3);
+      for (let ring = 0; ring < 2; ring++) {                   // an outer ellipse and a smaller one inside it
+        ctx.fillStyle = "rgba(" + wr + "," + wg + "," + wb + "," + al + ")";
+        ctx.beginPath();
+        for (let j = 0; j < n * 3; j += 3) {
+          const rx = a[j + 2] * (ring ? 0.52 : 1), ry = rx * (IH2 / IW2);
+          ctx.moveTo(a[j] + rx, a[j + 1]); ctx.ellipse(a[j], a[j + 1], rx, ry, 0, 0, 6.2832);
+        }
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    st.dapples = dn;
+  }
+  pbAirTally(t0);
+}
+/* the glow mushrooms in view become small cool lights at night, in the
+   list collectLights() hands the night pass: the darkness is cut round them
+   and a little teal is added back, so they still glow when everything else is dark */
+function pbAirLights(lights) {
+  if (!pbAirGlowN || inInterior() || !PIXEL_BIOMES.darkforest) { pbAirSt.lights = 0; return 0; }
+  for (let i = 0; i < pbAirGlowN; i++) {
+    const L = pbAirLightPool[i];
+    L.x = pbAirGlowX[i]; L.y = pbAirGlowY[i]; L.z = pbAirGlowZ[i]; L.a = 0.34 + 0.3 * pbAirGlowP[i];
+    lights.push(L);
+  }
+  pbAirSt.lights = pbAirGlowN;
+  return pbAirGlowN;
+}
+
+/* ---------------------------------------------------------------------
+   AIR LIGHT: shafts of low sun through the forest, and the Dark Forest's
+   ground mist, which parts around you. After the particles and the birds,
+   before the cloud shadows and the night.
+   --------------------------------------------------------------------- */
+function pbAirWin(x, lo, hi) {                     // 0 outside [lo, hi], a plateau-topped hump inside
+  if (x <= lo || x >= hi) return 0;
+  return Math.pow(Math.sin((x - lo) / (hi - lo) * Math.PI), 0.6);
+}
+function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
+  const t0 = performance.now(), st = pbAirSt;
+  st.shafts = 0; st.mist = 0;
+  if (inInterior()) { pbAirFrame(t); pbAirTally(t0); return; }
+  const wantF = PIXEL_BIOMES.forest, wantD = PIXEL_BIOMES.darkforest;
+  if (!wantF && !wantD) { pbAirFrame(t); pbAirTally(t0); return; }
+  const f = pbAirFrame(t);
+  camOffset();
+  const ox = camOX, oy = camOY, still = f.still, tS = f.tS;
+  ctx.save();
+
+  /* ---- shafts: only while the sun is low, and only a few, near the camera ---- */
+  const kS = wantF ? Math.max(pbAirWin(f.dayT, 0.03, 0.14), pbAirWin(f.dayT, 0.38, 0.52)) * f.sun : 0;
+  if (kS > 0.04) {
+    const c0x = Math.floor(minX / PB_AIR_CH), c1x = Math.floor(maxX / PB_AIR_CH), c0y = Math.floor(minY / PB_AIR_CH), c1y = Math.floor(maxY / PB_AIR_CH);
+    let n = 0;
+    for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
+      const C = pbAirChunk(cx, cy);
+      if (!C) continue;
+      const L = C.shaft;
+      for (let i = 0; i < L.length && n < 32; i += 3) {
+        const tx = L[i], ty = L[i + 1];
+        const d = Math.hypot(tx + 0.5 - cam.x, ty + 0.5 - cam.y);
+        if (d > 13) continue;
+        const o = n * 5;                                   // kept in order of distance, nearest first
+        let j = n;
+        while (j > 0 && pbAirShaftC[(j - 1) * 5 + 3] > d) { for (let q = 0; q < 5; q++) pbAirShaftC[j * 5 + q] = pbAirShaftC[(j - 1) * 5 + q]; j--; }
+        pbAirShaftC[j * 5] = tx; pbAirShaftC[j * 5 + 1] = ty; pbAirShaftC[j * 5 + 2] = L[i + 2]; pbAirShaftC[j * 5 + 3] = d; pbAirShaftC[j * 5 + 4] = hash2(tx, ty, 3341);
+        n++;
+      }
+    }
+    const lenS = Math.min(1.6, SUN.len) * 0.5, dxS = SUN.dx;
+    for (let k = 0; k < n && st.shafts < PB_AIR_SHAFT_CAP; k++) {
+      const tx = pbAirShaftC[k * 5], ty = pbAirShaftC[k * 5 + 1], z = pbAirShaftC[k * 5 + 2], d = pbAirShaftC[k * 5 + 3], ph = pbAirShaftC[k * 5 + 4];
+      const fade = Math.max(0, Math.min(1, (13 - d) / 5));            // a shaft fades in and out with distance: none pops
+      if (fade <= 0.02) continue;
+      const hh = 66 + 44 * hash2(tx, ty, 3343), ww = 14 + 12 * hash2(tx, ty, 3345);
+      const jx = (hash2(tx, ty, 3347) - 0.5) * 0.6, jy = (hash2(tx, ty, 3349) - 0.5) * 0.6;
+      const gx = ox + (tx - ty + jx - jy) * IW2;
+      const gy = oy + (tx + ty + 1 + jx + jy) * IH2 - z;
+      if (gx < -90 || gx > w + 90 || gy < -20 || gy > h + hh + 40) continue;
+      const lx = Math.max(-46, Math.min(46, dxS * hh * lenS));       // the light runs along the shadows' own direction
+      const br = still ? 0.9 : 0.78 + 0.22 * Math.sin(tS * 0.42 + ph * 40);
+      const a = kS * fade * br;
+      const warmK = Math.min(1, f.low * 0.5 + f.dusk * 0.8);
+      const col = "255," + Math.round(246 - 28 * warmK) + "," + Math.round(212 - 62 * warmK);
+      const tx0 = gx - lx;                                           // the top, up and back toward the sun
+      /* the wide beam in three flat steps, brightening toward the ground, then the narrow core over its lower part */
+      for (let step = 0; step < 3; step++) {
+        const y0 = gy - hh * (1 - step / 3), y1 = gy - hh * (1 - (step + 1) / 3);
+        const xa = gx - lx * (1 - step / 3), xb = gx - lx * (1 - (step + 1) / 3);
+        ctx.fillStyle = "rgba(" + col + "," + (a * (0.1 + 0.05 * step)).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.moveTo(xa - ww / 2, y0); ctx.lineTo(xa + ww / 2, y0); ctx.lineTo(xb + ww / 2, y1); ctx.lineTo(xb - ww / 2, y1); ctx.closePath();
+        ctx.fill();
+      }
+      for (let step = 1; step < 3; step++) {
+        const y0 = gy - hh * (1 - step / 3), y1 = gy - hh * (1 - (step + 1) / 3);
+        const xa = gx - lx * (1 - step / 3), xb = gx - lx * (1 - (step + 1) / 3);
+        ctx.fillStyle = "rgba(" + col + "," + (a * (0.075 + 0.05 * step)).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.moveTo(xa - ww * 0.2, y0); ctx.lineTo(xa + ww * 0.2, y0); ctx.lineTo(xb + ww * 0.2, y1); ctx.lineTo(xb - ww * 0.2, y1); ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(" + col + "," + (a * 0.1).toFixed(3) + ")";   // where it lands
+      ctx.beginPath(); ctx.ellipse(gx, gy, ww * 0.9, ww * 0.45, 0, 0, 6.2832); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(gx, gy, ww * 0.45, ww * 0.22, 0, 0, 6.2832); ctx.fill();
+      st.shafts++;
+    }
+  }
+
+  /* ---- ground mist in the Dark Forest ---- */
+  if (wantD) {
+    const CELL = PB_AIR_MIST_CELL, CYC = PB_AIR_MIST_CYCLE;
+    const c0x = Math.floor(minX / CELL) - 1, c1x = Math.floor(maxX / CELL) + 1, c0y = Math.floor(minY / CELL) - 1, c1y = Math.floor(maxY / CELL) + 1;
+    const thick = 0.5 + 0.5 * Math.max(f.na, f.dusk);                // thicker at night and dawn
+    const spd = still ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;       // tiles a second, downwind
+    const mx = me ? me.x : -999, my = me ? me.y : -999;
+    let n = 0;
+    for (let cy = c0y; cy <= c1y && n < PB_AIR_MIST_CAP - 2; cy++) for (let cx = c0x; cx <= c1x && n < PB_AIR_MIST_CAP - 2; cx++) {
+      if (cx < 0 || cy < 0) continue;
+      const ckey = cx * 65536 + cy;
+      let cell = pbAirCells.get(ckey);
+      if (cell === undefined) {                                   // any Dark Forest in or round this cell at all?
+        let any = 0;
+        for (let q = 0; q < 5; q++) if (biomeAt(Math.floor(cx * CELL + PB_AIR_Q[q][0] * CELL), Math.floor(cy * CELL + PB_AIR_Q[q][1] * CELL)) === B.DARKFOREST) any = 1;
+        cell = { any, ph: hash2(cx, cy, 3801) * CYC };
+        pbAirCells.set(ckey, cell);
+        if (pbAirCells.size > 4000) pbAirCells.clear();
+      }
+      if (!cell.any) continue;
+      const age = still ? CYC * 0.5 : (tS + cell.ph) % CYC, k = still ? 0 : Math.floor((tS + cell.ph) / CYC) & 255;
+      const u = age / CYC, env = Math.sin(Math.PI * u);
+      if (env < 0.06) continue;
+      const bx = cx * CELL + hash2(cx, cy, 3811 + k * 7) * CELL, by = cy * CELL + hash2(cx, cy, 3813 + k * 7) * CELL;
+      const dr = (u - 0.5) * CYC * spd;
+      const X0 = bx + WIND.dx * dr, Y0 = by + WIND.dy * dr;
+      /* how much of the bank is over Dark Forest: it thins to nothing at the forest's edge instead of crossing it */
+      let over = 0;
+      for (let q = 0; q < 5; q++) {
+        const sx2 = q === 0 ? X0 : X0 + (q & 1 ? 2.2 : -2.2), sy2 = q === 0 ? Y0 : Y0 + (q & 2 ? 2.2 : -2.2);
+        if (biomeAt(Math.floor(sx2), Math.floor(sy2)) === B.DARKFOREST) over++;
+      }
+      if (!over) continue;
+      const bank = env * Math.pow(over / 5, 1.5);
+      for (let i = 0; i < 3 && n < PB_AIR_MIST_CAP; i++) {
+        const X = X0 + (hash2(cx, cy, 3821 + i * 5 + k * 11) - 0.5) * 4.2, Y = Y0 + (hash2(cx, cy, 3823 + i * 5 + k * 11) - 0.5) * 4.2;
+        const pr = 1.2 + 0.7 * hash2(cx, cy, 3825 + i * 5 + k * 11);
+        const sx = ox + (X - Y) * IW2, sy = oy + (X + Y) * IH2 - groundZ(X, Y) - 2;
+        const rx = pr * IW2 * 1.414, ry = pr * IH2 * 1.414;
+        if (sx + rx < 0 || sx - rx > w || sy + ry < 0 || sy - ry > h) continue;
+        /* the mist parts: within about 2.5 tiles of the local player it thins to nothing */
+        const dd = Math.hypot(X - mx, Y - my) - pr * 0.45;
+        const part = Math.max(0, Math.min(1, (dd - 0.7) / 1.8));
+        const a = bank * thick * part;
+        const lv = Math.min(5, Math.ceil(a * 5.4));
+        if (lv < 1) continue;
+        pbAirMistX[n] = sx; pbAirMistY[n] = sy; pbAirMistRX[n] = rx; pbAirMistRY[n] = ry; pbAirMistL[n] = lv; n++;
+      }
+    }
+    if (n) {
+      for (let lv = 1; lv <= 5; lv++) {
+        for (let ring = 0; ring < 4; ring++) {                  // four flat rings, largest first: the soft edge
+          const sc = ring === 0 ? 1 : ring === 1 ? 0.78 : ring === 2 ? 0.54 : 0.3;
+          let any = false;
+          for (let i = 0; i < n; i++) {
+            if (pbAirMistL[i] !== lv) continue;
+            if (!any) { ctx.fillStyle = PB_AIR_MIST[lv - 1]; ctx.beginPath(); any = true; }
+            const rx = pbAirMistRX[i] * sc, ry = pbAirMistRY[i] * sc;
+            ctx.moveTo(pbAirMistX[i] + rx, pbAirMistY[i]); ctx.ellipse(pbAirMistX[i], pbAirMistY[i], rx, ry, 0, 0, 6.2832);
+          }
+          if (any) ctx.fill();
+        }
+      }
+    }
+    st.mist = n;
+  }
+  ctx.restore();
+  pbAirTally(t0);
+}
+
+/* ---------------------------------------------------------------------
+   WIND-BORNE PARTICLES. The three small spawners and the wind they ride
+   are called from the existing particle spawner and update loops (see
+   the patch); the particles live in the same `particles` array under the
+   same cap as the leaves, and Reduce motion stops the spawner before any
+   of this is reached.
+   --------------------------------------------------------------------- */
+const PB_AIR_PETAL_COLS = ["#f2b4cf", "#f6f1e6", "#f4dc7a", "#f2b4cf", "#f6f1e6"];
+const PB_AIR_PETAL_CAP = 16, PB_AIR_STREAK_CAP = 14, PB_AIR_PART_LIMIT = 159;   // the ambient spawner itself only runs below 160
+function pbAirCount(kind) { let n = 0; for (let i = 0; i < particles.length; i++) if (particles[i].kind === kind) n++; return n; }
+/* called by the ambient spawner for each tile it samples */
+function pbAirSpawn(tx, ty, b, isNight) {
+  if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;
+  if (b === B.MEADOW && PIXEL_BIOMES.meadow && !isNight && WIND.kind !== "rain" && WIND.kind !== "fog") {
+    /* a gust crossing the meadow shakes petals loose and carries them downwind */
+    const g = windGust(tx + 0.5, ty + 0.5) * WIND.amp;
+    if (g > 0.3 && Math.random() < 0.05 + 0.25 * g && pbAirCount("petal") < PB_AIR_PETAL_CAP && !arenaFloorAt(tx, ty, b)) {
+      const n = 1 + (Math.random() < 0.5 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        particles.push({ x: tx + Math.random(), y: ty + Math.random(), z: 3 + Math.random() * 8,
+          vx: 0, vy: 0, vz: -(0.8 + Math.random() * 1.6), life: 2.6 + Math.random() * 2, maxLife: 4.6,
+          col: PB_AIR_PETAL_COLS[(Math.random() * PB_AIR_PETAL_COLS.length) | 0], size: 1.5, kind: "petal", ph: Math.random() * 9, pbAir: 1 });
+        pbAirSt.petalSpawns++;
+      }
+    }
+  } else if (b === B.SAND && PIXEL_BIOMES.sand && WIND.kind !== "rain" && WIND.kind !== "fog") {
+    /* strong wind (gusts raise it), dry sand: thin pale streaks sliding low over the ground */
+    const k = WIND.s * WIND.amp * (0.7 + 0.6 * windGust(tx + 0.5, ty + 0.5));
+    if (k > 0.42 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {
+      const sp = 2.6 + 3.2 * k + Math.random() * 1.2;
+      particles.push({ x: tx + Math.random(), y: ty + Math.random(), z: 0.6 + Math.random() * 2.2,
+        vx: WIND.dx * sp, vy: WIND.dy * sp, vz: 0, life: 0.7 + Math.random() * 0.7, maxLife: 1.4,
+        col: "#efe4bc", size: 1, kind: "sandstreak", ph: Math.random() * 9, pbAir: 1 });
+      pbAirSt.streakSpawns++;
+    }
+  }
+}
+/* one step of a petal or a sand streak (the update loop's own dt and clock) */
+function pbAirStep(p, dt, t) {
+  if (p.kind === "petal") {
+    const k = WIND.s * WIND.amp * (0.5 + windGust(p.x, p.y)) * 2.2;       // a petal is carried faster than a leaf
+    p.x += (WIND.dx * k + Math.sin(t / 430 + p.ph) * 0.3) * dt;
+    p.y += (WIND.dy * k + Math.cos(t / 510 + p.ph) * 0.3) * dt;
+    p.z += (p.vz + Math.sin(t / 260 + p.ph * 2) * 2.6) * dt;
+    if (p.z < 0.5) p.z = 0.5;
+  } else {
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+}
+function pbAirDrawParticle(p, px, py, a, t) {
+  const fin = Math.min(1, (p.maxLife - p.life) / 0.3);
+  if (p.kind === "petal") {
+    const fl = Math.abs(Math.sin(t / 150 + p.ph * 4));                      // it tumbles
+    ctx.globalAlpha = Math.min(1, a * 1.8) * fin;
+    ctx.fillStyle = p.col;
+    ctx.fillRect(px - (1 + fl * 1.6) / 2, py - 0.6, 1 + fl * 1.6, 1.3);
+    ctx.globalAlpha = 1;
+  } else {                                                                  // a sand streak: a short thin line along its drift
+    const sx = (p.vx - p.vy) * IW2, sy = (p.vx + p.vy) * IH2, len = Math.hypot(sx, sy) || 1;
+    const L = 3 + len * 0.045;
+    ctx.globalAlpha = Math.min(1, a * 2) * fin * 0.55;
+    ctx.strokeStyle = p.col; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - sx / len * L, py - sy / len * L); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+/* the wind a falling leaf feels, tiles a second (0 where the forest is off or the wind is) */
+function pbAirLeafWind(x, y) {
+  if (!WIND.amp) return 0;
+  if (!pbOn(biomeAt(Math.floor(x), Math.floor(y)))) return 0;
+  return 0.8 * WIND.s * WIND.amp * (0.5 + windGust(x, y));
+}
+/* the screen-x drift the weather particles pick up from the wind, CSS px a second:
+   modest for rain (it falls fast), more for snow and ash (they hang in the air) */
+function pbAirWeatherDrift(kind) {
+  if (!WIND.amp) return 0;
+  const K = kind === "rain" ? 34 : kind === "snow" ? 28 : kind === "ash" ? 34 : 0;
+  return WIND.sx * WIND.s * WIND.amp * K;
+}
+
+/* ---------------------------------------------------------------------
+   HARNESS: what was drawn last frame, by feature
+   --------------------------------------------------------------------- */
+function debugPbAirInfo() {
+  const st = pbAirSt;
+  return {
+    foamSE: st.foamSE, foamNW: st.foamNW, wetBands: st.wet, glints: st.glints, glintCandidates: st.glintCands,
+    dapples: st.dapples, shafts: st.shafts, mistPuffs: st.mist, glowShrooms: st.glow, glowLights: st.lights,
+    petals: pbAirCount("petal"), sandStreaks: pbAirCount("sandstreak"), petalSpawns: st.petalSpawns, streakSpawns: st.streakSpawns,
+    caps: { glints: PB_AIR_GLINT_CAP, dapples: PB_AIR_DAPPLE_CAP, shafts: PB_AIR_SHAFT_CAP, mist: PB_AIR_MIST_CAP, glow: PB_AIR_GLOW_CAP, petals: PB_AIR_PETAL_CAP, sandStreaks: PB_AIR_STREAK_CAP },
+    tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, now: pbAirTide(0, 0, 0) },
+    ms: { last: +st.ms.toFixed(3), avg: +st.msAvg.toFixed(3), max: +st.msMax.toFixed(3) },
+    frame: { dayT: pbAirF.dayT, sun: pbAirF.sun, low: pbAirF.low, moon: pbAirF.moon, still: pbAirF.still },
+    chunks: pbAirChunks.size, chunkBuilds: st.builds, frames: st.frames,
+  };
+}
+
 function drawPlayerEntity(p, name, t, isMe) {
   const z = groundZ(p.x, p.y);
   const [sx, sy] = worldToScreen(p.x, p.y, z);
@@ -22511,6 +25012,7 @@ function render(t) {
   ctx.setTransform(RENDER_DPR, 0, 0, RENDER_DPR, 0, 0);
   const w = viewW(), h = viewH();
   SUN = sunShadow(getDayT());
+  windFrame(Date.now(), curWeather); pbFrameStart();             // Living World S4: one wind for the world
   // v8: passing high cloud occasionally dims the sun (daytime only)
   const cloudDim = nightAlpha(getDayT()) < 0.1
     ? Math.max(0, Math.sin(t / 41000 * Math.PI * 2 + (worldSeed % 10)) - 0.62) / 0.38 * 0.5
@@ -22737,15 +25239,30 @@ function render(t) {
           ctx.strokeStyle = `rgba(238,248,250,${0.72 * pulse})`;
           ctx.lineWidth = 2.4;
           const zw = -HZ;
+          /* Living World S4: THE TIDE, and why it is not in the arguments
+             below. The swash runs up each shore along that edge's OWN normal
+             — a north stroke moves toward the land to the north, a west
+             stroke toward the land to the west — so there is no one shift for
+             the whole block. It is added to each stroke's two SCREEN points
+             instead of being folded into the worldToScreen calls, which keeps
+             those four lines byte for byte what the S2 R3 and R4 surf gates
+             read (they match the stroke text, not the picture) and costs not
+             one extra canvas call. World (0, -td) is (+td * IW2, -td * IH2)
+             on screen and world (-td, 0) is (-td * IW2, -td * IH2): the same
+             y, the x mirrored. With the coast switch off, or Reduce motion on,
+             pbAirTide is 0 and every offset is 0, so the surf is exactly
+             where it was before Session 4. */
+          const td = pbAirTide(tx, ty, 0), td2 = pbAirTide(tx, ty, 0.6);
+          const tdx = td * IW2, tdy = -td * IH2, t2x = td2 * IW2, t2y = -td2 * IH2;
           if (landN) {   // land to the north edge
             const [ax, ay] = worldToScreen(tx, ty + 0.08, zw);
             const [bx2, by2] = worldToScreen(tx + nEnd, ty + 0.08, zw);
-            ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(ax + tdx, ay + tdy); ctx.lineTo(bx2 + tdx, by2 + tdy); ctx.stroke();
           }
           if (landW) {   // land to the west edge
             const [ax, ay] = worldToScreen(tx + 0.08, ty, zw);
             const [bx2, by2] = worldToScreen(tx + 0.08, ty + wEnd, zw);
-            ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(ax - tdx, ay + tdy); ctx.lineTo(bx2 - tdx, by2 + tdy); ctx.stroke();
           }
           /* Gauntlet S2 R3: no foam on the SOUTH or EAST edge any more. Land
              there stands IN FRONT of the water, its top face 16px above the
@@ -22760,12 +25277,12 @@ function render(t) {
           if (landN) {
             const [ax, ay] = worldToScreen(tx, ty + 0.26, zw);
             const [bx2, by2] = worldToScreen(tx + nEnd, ty + 0.26, zw);
-            ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(ax + t2x, ay + t2y); ctx.lineTo(bx2 + t2x, by2 + t2y); ctx.stroke();
           }
           if (landW) {
             const [ax, ay] = worldToScreen(tx + 0.26, ty, zw);
             const [bx2, by2] = worldToScreen(tx + 0.26, ty + wEnd, zw);
-            ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(ax - t2x, ay + t2y); ctx.lineTo(bx2 - t2x, by2 + t2y); ctx.stroke();
           }
           }
         }
@@ -22969,6 +25486,10 @@ function render(t) {
   ctx.stroke();
   ctx.setLineDash([]);
 
+  if (typeof pbDrawWaterExtras === "function") pbDrawWaterExtras(minX, maxX, minY, maxY, t, w, h);   // Living World S4: foam, tide, glints
+  if (typeof pbDrawLifeWater === "function") pbDrawLifeWater(minX, maxX, minY, maxY, t, w, h);       // Living World S4: fish under the surface
+  pbDrawTufts(minX, maxX, minY, maxY, w, h);                      // Living World S4: the grass that breathes
+  if (typeof pbDrawGroundLight === "function") pbDrawGroundLight(minX, maxX, minY, maxY, t, w, h);   // Living World S4: dappled light
   // v8: grass tufts near the player sway gently
   if (!dead) {
     const ptx = Math.floor(me.x), pty = Math.floor(me.y);
@@ -22979,6 +25500,7 @@ function render(t) {
         if (b !== B.PLAINS && b !== B.MEADOW && b !== B.FOREST &&
             b !== B.ENCHFOREST && b !== B.SACMEADOW) continue;   // v17
         if (arenaFloorAt(tx, ty, b)) continue;                    // S2 R1: no grass on sand or paving
+        if (pbOn(b) && FORGE_ON && pbForgeOk) continue;           // Living World S4: the forged tufts have this tile
         if (hash2(tx, ty, 881) < 0.7) continue;
         const gx = tx + 0.2 + hash2(tx, ty, 883) * 0.6;
         const gy = ty + 0.2 + hash2(tx, ty, 887) * 0.6;
@@ -23025,6 +25547,7 @@ function render(t) {
     if (cr.hx < minX - 3 || cr.hx > maxX + 3 || cr.hy < minY - 3 || cr.hy > maxY + 3) continue;
     ents.push({ s: cr.hx + cr.hy, kind: "critter", cr });
   }
+  if (typeof pbLifeCollect === "function" && !inInterior()) pbLifeCollect(minX, maxX, minY, maxY, t, ents);   // Living World S4: small life
   /* Gauntlet S2 R1: the meadow rabbits at the world's scale (see LIFE). */
   if (!inInterior()) for (const cr of localRabbits(minX, maxX, minY, maxY)) {
     ents.push({ s: cr.hx + cr.hy, kind: "critter", cr });
@@ -23188,7 +25711,8 @@ function render(t) {
   occProbe = null; meGhost = null;          // Gauntlet S2 R1: set again when the local player draws
   for (const e of ents) {
     if (occProbe) occProbe.armed = OCCLUDER_KINDS.has(e.kind);
-    if (e.kind === "tree") drawTree(e.f, t);
+    if (e.kind === "tree") { if (!pbDrawTree(e.f, t)) drawTree(e.f, t); }   // Living World S4: forged trees
+    else if (e.kind === "pblife") { if (typeof pbDrawLifeEnt === "function") pbDrawLifeEnt(e, t); }   // Living World S4
     else if (e.kind === "rock") drawRockNode(e.f);
     else if (e.kind === "iron") drawIronNode(e.f);
     else if (e.kind === "runic") drawRunicNode(e.f, t);
@@ -23216,7 +25740,7 @@ function render(t) {
     }
     else if (e.kind === "kelp") drawKelpCluster(e.kp, t);    // v50 PART A
     else if (e.kind === "ruinpiece") drawRuinPiece(e.rp);
-    else if (e.kind === "decor") drawDecor(e.d, t);
+    else if (e.kind === "decor") { if (!pbDrawDecor(e.d, t)) drawDecor(e.d, t); }   // Living World S4: forged bushes and flowers
     else if (e.kind === "critter") drawCritter(e.cr, t);
     else if (e.kind === "pet") drawPet(e.h, e.sp, t);
     else if (e.kind === "wild") drawWild(e.w, t);
@@ -23331,6 +25855,8 @@ function render(t) {
       ctx.closePath();
       ctx.fill();
       ctx.globalAlpha = 1;
+    } else if (p.pbAir) {                     // Living World S4: petals, sand streaks
+      pbAirDrawParticle(p, px, py, a, t);
     } else if (p.kind === "leaf") {           // Gauntlet S2 R1: a tumbling leaf, flat fill
       const fl = Math.abs(Math.sin(t / 170 + p.ph * 4));
       ctx.globalAlpha = Math.min(1, a * 1.6);
@@ -23468,6 +25994,8 @@ function render(t) {
     }
   }
 
+  if (typeof pbDrawLifeAir === "function" && !inInterior()) pbDrawLifeAir(minX, maxX, minY, maxY, t, w, h);   // Living World S4: gulls, crows
+  if (typeof pbDrawAirLight === "function" && !inInterior()) pbDrawAirLight(minX, maxX, minY, maxY, t, w, h);  // Living World S4: shafts, mist
   // Cloud shadows
   ctx.globalCompositeOperation = "multiply";
   for (let i = 0; i < 2; i++) {
@@ -23734,6 +26262,7 @@ function collectLights() {
     }
   }
   for (const [, o] of others) if (!o.dead) lights.push({ x: o.x, y: o.y, z: 8, r: 130, a: 0.72, col: "rgba(255,190,120,A)" });
+  if (typeof pbAirLights === "function" && pbOn(B.DARKFOREST)) pbAirLights(lights);   // Living World S4: glow mushrooms
   return lights;
 }
 
@@ -24520,6 +27049,7 @@ let kbCapture = null;           // action awaiting a keypress, or null
 const SETTINGS_DEFAULTS = {
   reduceMotion: false, fullscreen: false,                    // Graphics
   screenShake: true,                                         // S8: Graphics — the shake's off switch
+  wind: (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) ? "low" : "full",   // Living World S4: Wind motion, off / low / full
   textSize: "medium", colorblind: false,                     // Accessibility
   volMaster: 80, volMusic: 70, volSfx: 80,                   // Audio, 0-100
   muteMaster: false, muteMusic: false, muteSfx: false,
@@ -25344,6 +27874,7 @@ const VOL_ROWS = [
   ["sldSfx", "valSfx", "volSfx", "btnMuteSfx", "muteSfx"],
 ];
 const TEXT_SIZES = [["setTextSmall", "small"], ["setTextMedium", "medium"], ["setTextLarge", "large"]];
+const WIND_ROWS = [["setWindOff", "off"], ["setWindLow", "low"], ["setWindFull", "full"]];   // Living World S4
 
 function refreshKeybindList() {
   const list = document.getElementById("keybindList");
@@ -25379,6 +27910,10 @@ function refreshSettingsUI() {
   for (const pair of TEXT_SIZES) {
     const el = $(pair[0]);
     if (el) el.classList.toggle("on", SETTINGS.textSize === pair[1]);
+  }
+  for (const pair of WIND_ROWS) {                       // Living World S4
+    const el = $(pair[0]);
+    if (el) el.classList.toggle("on", (WIND_MODES.includes(SETTINGS.wind) ? SETTINGS.wind : "full") === pair[1]);
   }
   for (const r of VOL_ROWS) {
     const s = $(r[0]), v = $(r[1]), m = $(r[3]);
@@ -25479,6 +28014,10 @@ function wireSettingsUI() {
   for (const pair of TEXT_SIZES) {
     const el = $(pair[0]);
     if (el) el.onclick = () => setSetting("textSize", pair[1]);
+  }
+  for (const pair of WIND_ROWS) {                       // Living World S4
+    const el = $(pair[0]);
+    if (el) el.onclick = () => setSetting("wind", pair[1]);
   }
   for (const r of VOL_ROWS) {
     const s = $(r[0]);
