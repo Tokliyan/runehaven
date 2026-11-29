@@ -53,6 +53,95 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2026-11-29 (Living World S4 — MEADOW, daily slice 4) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.meadow` ships **false** and nothing here is in `main`: the Meadow
+in the game today is exactly main's. Before/after GIFs for the owner are in
+`docs/nightly/meadow-*.gif` (day, dusk, night, a wind closeup and a
+meadow-plains border); the full slice report is `docs/nightly/4.md`. The owner
+flips the switch after he has seen them. (Correction to the entry below: it
+says `PIXEL_BIOMES.plains` ships false. Not any more — the owner approved the
+Plains GIFs on Sat 28 Nov and `plains: true` is in `main`.)
+
+The Meadow's art was built before tonight; this slice gated it, reviewed it,
+measured it and repaired one defect. What it is, with the switch on:
+- **Its own ground.** `pbTexGen(B.MEADOW)` is a 192-art-px tileable texture of
+  **14 colours**, every green derived from `PAL[B.MEADOW]` `#a3c470` through
+  `pbMix`: 1000 blades (the Plains draws 820), 260 three-blade clumps, and 150
+  clover-and-flower specks whose four flower colours (`#f8f6ec`, `#f6d65c`,
+  `#e880a0`, `#b096e0`) are the only literals in it — daisy, buttercup, pink,
+  lavender, which is the README's own flower list. Its grass tones are the
+  Meadow's, never the Plains' (a gate holds all four apart, so a Meadow tuft
+  can never be served the Plains' green).
+- **The flower drift.** `pbTuftPlan`'s Meadow branch puts flower tufts on the
+  37.3% of tiles where `valueNoise(tx / 4.1, ty / 4.1, seed + 2027) > 0.58` —
+  a drift, not scatter — and grass tufts elsewhere. **86.8% of every Meadow
+  tuft is a flower tuft** and the Meadow carries **1.70x the Plains' tuft
+  count**: about 2.5 readable flower heads and 2.4 one-pixel flower specks a
+  tile. Density and placement are owner-locked and untouched; the figures are
+  in the report because the owner asked for them.
+  Dead code found while measuring: a flower tuft is written to carry 2 to 4
+  heads (`n2 = 2 + ((r(50) * 3) | 0)`) but `r(50)` can only take three values
+  world-wide and all three fall in [1/3, 2/3), so **every flower tuft draws
+  exactly three heads** and always has. Not changed — it would move the look.
+- **A birch meadow.** `pbTreeKind` gives 37% birch / 38% oak / 25% elm against
+  the Plains' 17% birch (`alt > 0.4` where the Plains uses `alt > 0.72`).
+  Where a tree stands is untouched; only how it is drawn changes.
+- **Clover underfoot.** `PB_PROP_P.meadow` 0.03 a tile against the Plains'
+  0.035, two of its three prop slots clover, baked into the ground chunk.
+- **Bees and petals.** The bee is the only ambient kind whose habitat is the
+  Meadow (`pbLifeFits`' default), day only, 13 candidates against the module's
+  cap of 24 at the 1.6x default. It is drawn LIVE in `pbDrawLifeAir`, not
+  through the forge: three art pixels of gold `#f2c22a`, three of dark
+  `#2a2018`, a wing that swaps `#eef6f8` / `#c9dde4` with its frame, snapped to
+  the art grid. (`pbLifeMakeDef` has no bee branch, so `pbLifeSprite(6, ...)`
+  would hand back the DRAGONFLY grid — dead code for the bee, and a trap: a
+  gate written this night fell into it and baked four dragonflies before a
+  magnified frame showed what the game actually draws.) A gust over `g > 0.3`
+  lifts petals downwind, day only, clear or snowy weather only, ceiling 17.
+- **Repaired tonight:** a bee's wing frame came from `pbLife_T`, the rAF
+  timestamp, so two clients at the same world moment drew its wings
+  differently. It is the world clock's now, `((pbLife_Ts * 26.3) | 0) & 1` —
+  same rate (1000 / 38), same lockstep, same look. `pbLifeStepDragon` has the
+  same bug and belongs to the coast slice.
+- **Fireflies: this skill wins over the README S4 table.** The table gives the
+  Meadow "fireflies at night"; the locked rule is gold, Forest and Dark Forest,
+  night only. The code already agreed and a gate now holds it there — so the
+  Meadow's night has no bees (day only), no petals (day only) and no fireflies:
+  forged ground and leaning grass under moonlight, and nothing else.
+- **Known problems, none fixed in this slice** (all measured in
+  `docs/nightly/4.md`): **hay bales do not exist** anywhere in the file though
+  the README's Meadow row asks for them; the clover prop's greens `#4f7c34` /
+  `#78a84c` and the oak and birch canopy highlights `#9cc86c` / `#a2cc6e` are
+  not derived from `PAL[B.MEADOW]` — the highlights land within 8/255 of the
+  Meadow's own ground tone, so a lit canopy barely separates from the field,
+  because they were chosen for the Plains where the gap is three times wider;
+  the seam teeth between Meadow and Plains are flat raw-`PAL` islands with no
+  texture on them that bypass `pbTone`, and with both biomes forged the texture
+  boundary is the ruled tile diamond, a staircase along a border run; tufts and
+  the flower decor bake `finish: false`, so no outline; and the petals are the
+  one S4 effect that is not a pure function of the world clock (`Math.random`
+  throughout, parity with the leaves and motes they share the array with), and
+  they keep drifting for up to 4.6 s after Wind motion is set to Off.
+- **Cost.** Real frames per second at the Meadow spot, interleaved on/off in
+  one session on top of the Plains that already ships (`debug/s4fps.js`):
+  **x0.994 at zoom 1.0 and x1.039 at the 1.6x default**, limit 1.15. In
+  deterministic canvas operations (run4): **x0.901** baked — the forged Meadow
+  is cheaper than the live art it replaces — and x0.999 worst case with the
+  forge off. A warm Meadow ground chunk bakes in 1.25 ms (1.70 worst) against
+  the 6 ms budget; the first, cold chunk, which also generates the whole
+  texture (1.60 ms of it), took 3.40 ms, reported and not gated.
+- **Gates.** run4 2193 -> **2202 PASS**, run6 25 -> **27 PASS / 0 FAIL**, run3
+  and run5 clean. 12 of 12 mutations caught. run4's one FAIL is a pre-existing
+  S2 emote gate that run4 breaks itself by leaving focus in a login input; the
+  game is fine and the gate is not this slice's to touch — see the report.
+  **Gate integrity:** count only rose, no gate silenced, no threshold moved, the
+  only `runehaven.html` change is the bee's wing-clock line.
+- Do not reintroduce: a Meadow tuft keyed without its biome (it would be served
+  the Plains' green grass); a per-object wobble instead of the one wind field;
+  per-frame tuft redraws instead of the five baked lean frames; changing where
+  the Meadow's flowers, trees or decor stand; a gate that bakes
+  `pbLifeSprite(6, ...)` and calls the result a bee.
+
 ### 2026-11-25 (Living World S4 — PLAINS, the breathing land) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 Nothing here is in `main` and nothing here is approved yet. `PIXEL_BIOMES.plains`
 ships **false**: the Plains you see in the game today is still exactly main's.
