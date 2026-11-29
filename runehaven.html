@@ -23285,7 +23285,15 @@ function pbLifeStepBee(g, u) {
     const ph = g.ph[i * 4], r = g.ph[i * 4 + 1], wv = g.ph[i * 4 + 2], p3 = g.ph[i * 4 + 3], an = ph + u * wv;
     const x = g.x + Math.sin(u * 0.37 + p3) * 0.45 + r * Math.cos(an), y = g.y + Math.cos(u * 0.29 + ph) * 0.45 + r * Math.sin(an) * 0.8;
     const alt = 6.5 + 2.4 * Math.sin(an * 2 + p3);
-    pbLifeAdd(1, PB_LIFE_BEE, x, y, pbLifeSurfZ(x, y), alt, ((pbLife_T / 38) | 0) & 1, 1, 0, pbLife_Al, 0);
+    /* Slice 4 review: the wing frame is the WORLD clock's, like the crab's and
+       the gull's (pbLife_Ts * 13, * 5.5), not the local frame timestamp's.
+       pbLife_T is ms since this page loaded, so two clients watching the same
+       bee at the same world moment drew its wings in different positions —
+       the one thing the ambient-life pillar says must never happen. Same rate
+       as before (1000 / 38 = 26.3 flaps a second), same lockstep inside a
+       group, so the bee looks exactly as it did. (pbLifeStepDragon has the
+       identical bug on pbLife_T / 52; it is the coast slice's.) */
+    pbLifeAdd(1, PB_LIFE_BEE, x, y, pbLifeSurfZ(x, y), alt, ((pbLife_Ts * 26.3) | 0) & 1, 1, 0, pbLife_Al, 0);
   }
 }
 

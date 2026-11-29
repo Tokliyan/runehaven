@@ -465,6 +465,97 @@ const STUB = `
       !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
   }
 
+
+  /* ---- 9. Living World S4: the MEADOW through the REAL forge -------------
+     Slice 4, the same shape as block 8 and measured the same way. run4 proves
+     the Meadow's keys, its texture and its budgets without a canvas; these are
+     the two figures that need a real one: what a Meadow sprite actually comes
+     out as (the flower tufts, the birch-heavy tree mix, the clover props and
+     the Meadow's one ambient creature), and what a Meadow ground chunk
+     actually costs to bake. The Meadow's switch is put back to false. */
+  {
+    const r = await p.evaluate(() => {
+      const out = { n: 0, nulls: [], bad: [], ms: [], maxC: 0, minSolid: 1e9, cache: null, gc: null, tex: null, bee: null };
+      const scan = (e) => { const d = e.cv.getContext('2d').getImageData(0, 0, e.W, e.H).data, cols = new Set(); let bad = 0, solid = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] && d[i + 3] !== 255) bad++; if (d[i + 3] === 255) { solid++; cols.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); } } return { bad, solid, cols: cols.size }; };
+      const freeBudget = () => { pbLeft = 1e9; pbMsLeft = 1e9; pbTreeLeft = 1e9; pbTreeMsLeft = 1e9; pbForceLeft = 1e9; pbBackoffUntil = 0; };
+      const take = (name, mk) => { freeBudget(); const t0 = performance.now(); const e = mk(); out.ms.push(performance.now() - t0); out.n++;
+        if (!e) { out.nulls.push(name); return null; }
+        const q = scan(e); out.maxC = Math.max(out.maxC, q.cols); out.minSolid = Math.min(out.minSolid, q.solid);
+        if (q.bad || q.cols > FORGE_MAX_COLORS || q.solid < 4) out.bad.push(`${name}: ${q.bad} partial, ${q.cols} cols, ${q.solid} solid`);
+        return q; };
+      PIXEL_BIOMES.plains = false; PIXEL_BIOMES.meadow = true;
+      groundCacheReset(); pbTuftLists.clear(); forgeCache.clear(); forgeCachePx = 0;
+      pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+      const px = pbPx();
+      /* the Meadow's tufts: grass (kind 0) and the FLOWER kind (2), which is
+         the one the Plains never draws — 3 variants x 5 lean frames each */
+      for (const kind of [0, 2]) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++)
+        take(`tuft ${kind}/${v}/${k}`, () => pbTuftSprite(kind, v, k, B.MEADOW, px));
+      /* its trees (oak, birch, elm — the same three the Plains draws, in a
+         birch-heavy mix) and its ground props (stones and clover) */
+      for (const kind of ['oak', 'birch', 'elm']) for (let sb = 0; sb < 3; sb++) for (let v = 0; v < 2; v++) for (let k = -2; k <= 2; k++)
+        take(`tree ${kind}/${sb}/${v}/${k}`, () => pbTreeSprite(kind, sb, v, k, px, false));
+      for (const kind of PB_PROPS.meadow) for (let v = 0; v < 6; v++)
+        take(`prop ${kind}/${v}`, () => pbPropSprite(kind, v, px, true));
+      /* and the Meadow's own ambient creature, the bee: both wing frames,
+         both facings. NOTE for the report, not a failure here: pbLifeMakeDef
+         has no bee branch, so sp 6 falls through to the dragonfly grid and
+         the dragonfly palette — what bakes is a blue-and-teal dragonfly. */
+      pbLifePx = px;
+      const beeQ = [];
+      for (let fr = 0; fr < 2; fr++) for (const face of [1, -1]) {
+        const q = take(`bee ${fr}/${face}`, () => pbLifeSprite(6, fr, face, 0));
+        if (q) beeQ.push(q.cols + 'c/' + q.solid + 'px');
+      }
+      out.bee = { n: beeQ.length, say: beeQ.join(' '), key: pbLifeDefs[((6 * 8 + 0) * 2 + 1) * 4] ? pbLifeDefs[((6 * 8 + 0) * 2 + 1) * 4].key : '?' };
+      out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
+      /* THE MEADOW GROUND CHUNK BAKE. The Meadow is patchier than the Plains:
+         the broadest 15x15 window on this seed holds 196 of 225 Meadow tiles,
+         so the scan asks for 180 (block 8's Plains scan asks for 200). */
+      let pc = null;
+      for (let r2 = 0; r2 < 9000 && !pc; r2++) {
+        const tx = 60 + (r2 * 71) % (N - 120), ty = 60 + (r2 * 131) % (N - 120);
+        let n = 0;
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (biomeAt(tx + dx, ty + dy) === B.MEADOW) n++;
+        if (n >= 180) pc = [tx, ty, n];
+      }
+      out.gc = { chunks: 0, cold: -1, avg: -1, max: -1, tiles: GC_TILES, at: pc };
+      if (pc) {
+        debugSetPlayer({ x: pc[0], y: pc[1] }); debugSetCam(pc[0], pc[1]);
+        groundCacheReset(); camOffset();
+        /* the texture is generated lazily by the first Meadow tile that asks
+           for it, so the COLD chunk below carries the whole of pbTexGen. That
+           is reported, never gated (the biome recipe's step 4). */
+        pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+        const cx0 = Math.floor(pc[0] / GC_TILES), cy0 = Math.floor(pc[1] / GC_TILES);
+        let cv = null; const gms = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          freeBudget();
+          const t0 = performance.now();
+          cv = gcBake(cx0 + dx, cy0 + dy, cv) || cv;
+          gms.push(performance.now() - t0);
+        }
+        const warm = gms.slice(1);
+        out.gc.chunks = gms.length; out.gc.cold = gms[0];
+        out.gc.avg = warm.reduce((a, b) => a + b, 0) / warm.length;
+        out.gc.max = Math.max.apply(null, warm);
+        out.tex = { gen: pbStats.texGen, ms: pbStats.texMs };
+      }
+      PIXEL_BIOMES.meadow = false; PIXEL_BIOMES.plains = true;      // back to the switches that ship
+      groundCacheReset(); pbTuftLists.clear();
+      return out;
+    });
+    const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
+    const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
+    console.log(`S4 Meadow scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; bee ${r.bee && r.bee.say} (key ${r.bee && r.bee.key}); ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
+    results.push([`Living World S4 Meadow forge (run6): every Meadow scenery sprite bakes for real — ${r.n} flower-and-grass tuft, tree, clover-and-stone prop and bee sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M`,
+      r.n >= 130 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
+      !!r.bee && r.bee.n === 4 && !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+    results.push([`Living World S4 Meadow perf (run6): a bake stays inside the 6 ms budget with the Meadow on — ${r.n} scenery sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles Meadow) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks; the first, cold chunk — which also generates the 192x192 Meadow ground texture (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it) and bakes whatever clover it meets — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
+      avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
+  }
+
   if (errs.length) results.push(['S4 run6: no page errors (' + errs.slice(0, 3).join(' | ') + ')', false]);
   await b.close();
   let ok = true;
