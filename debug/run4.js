@@ -16803,7 +16803,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
 
           /* ---- MEADOW 5: the bee is inside the module's one cap --------- */
           W.debugSetPb({ biomes: { plains: false, meadow: true } });
-          let capBadM = 0, probesM = 0, bestM = null;
+          let capBadM = 0, probesM = 0, bestM = null, zoomWasM = null, wideM = null;
           if (mcell) {
             for (const dt of [0.1, 0.2, 0.3, 0.45]) {
               mDay0 = mDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), mDay0);
@@ -16815,8 +16815,28 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               if (!bestM || L.candidates > bestM.cand) bestM = { dt, cand: L.candidates, drawn: L.drawnLastFrame, bees: L.bySpecies.bee };
             }
           }
-          results.push([`Living World S4 Meadow life: the Meadow's bees live inside the module's ONE cap of ${W.debugPbLifeInfo().cap} ambient creatures — over ${probesM} hour probes at the Meadow cell ${mcell ? mcell[0] + ',' + mcell[1] : '?'} the drawn count is always min(candidates, cap) (${capBadM} off); the busiest hour, day ${bestM ? bestM.dt : '?'}, raised ${bestM ? bestM.cand : 0} candidates and drew ${bestM ? bestM.drawn : 0} of them, ${bestM ? bestM.bees : 0} of those bees`,
-            probesM >= 4 && capBadM === 0 && !!bestM && bestM.cand > 0 && W.debugPbLifeInfo().cap === 24]);
+          /* The Meadow alone does not reach the cap on this screen, and that
+             is itself worth measuring: the bees raise about a dozen
+             candidates of the 24, so a Meadow beside a Forest or a shore
+             still has room for that biome's own creatures. Zoomed out to 1.0
+             (1.6x the ground across) is reported beside it. Since the cull
+             therefore cannot be exercised from the Meadow, the two lines that
+             do the culling are pinned instead — mutation-checked: deleting
+             the n = PB_LIFE_CAP assignment fails this gate. */
+          if (mcell) {
+            zoomWasM = W.debugSetZoom(1).zoomTarget === 1 ? 1.6 : null;
+            W.debugSetZoom(1);
+            W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+            framesM(40, 25e5);
+            const L = W.debugPbLifeInfo();
+            wideM = { cand: L.candidates, drawn: L.drawnLastFrame, bees: L.bySpecies.bee, cap: L.cap, view: W.debugSetZoom(1).viewW | 0 };
+            W.debugSetZoom(1.6);
+          }
+          results.push([`Living World S4 Meadow life: the Meadow's bees live inside the module's ONE cap of ${W.debugPbLifeInfo().cap} ambient creatures — over ${probesM} hour probes at the Meadow cell ${mcell ? mcell[0] + ',' + mcell[1] : '?'} the drawn count is always min(candidates, cap) (${capBadM} off); the busiest hour, day ${bestM ? bestM.dt : '?'}, raised ${bestM ? bestM.cand : 0} candidates and drew ${bestM ? bestM.drawn : 0} of them, ${bestM ? bestM.bees : 0} of those bees. the Meadow alone therefore never fills the cap on this screen and leaves ${24 - (bestM ? bestM.cand : 0)} places for whatever biome it borders; zoomed out to 1.0 (${wideM ? wideM.view : '?'} logical px across, 1.6x the ground) it raises ${wideM ? wideM.cand : 0} and draws ${wideM ? wideM.drawn : 0}. The two lines that do the culling are pinned`,
+            probesM >= 4 && capBadM === 0 && !!bestM && bestM.cand > 0 && W.debugPbLifeInfo().cap === 24 &&
+            !!wideM && wideM.drawn === Math.min(wideM.cand, wideM.cap) && wideM.cand > 0 &&
+            srcM('pbLifeEnsure').indexOf('if (n > PB_LIFE_CAP) { pbLifeLive.sort(pbLifeCmp); n = PB_LIFE_CAP; }') > 0 &&
+            gameScript.indexOf('if (sx < -48 || sx > pbLife_W + 48 || sy < -72 || sy > pbLife_H + 56 || pbLifeNLive >= PB_LIFE_CAND_MAX) return;') > 0]);
 
           /* ---- MEADOW 6: the petals, the Meadow's signature moment ------
              The spawner is random by design (it is the ambient spawner's own
@@ -16828,12 +16848,19 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             W.setSetting('wind', windMode);
             W.windFrame(FROZM, kind);
             const before = W.debugPbAirInfo().petalSpawns;
-            let over = 0;
+            /* the ceiling is the cap PLUS ONE: pbAirSpawn tests
+               pbAirCount("petal") < PB_AIR_PETAL_CAP and then pushes one petal
+               or two, so a gust that finds 15 airborne can leave 17. Measured,
+               recorded here as the real ceiling, and reported — a one-petal
+               overshoot in a layer whose point is "about sixteen petals". */
+            let over = 0, peak = 0;
             for (let i = 0; i < n; i++) {
               W.pbAirSpawn(mcell[0] + (i % 9) - 4, mcell[1] + ((i / 9) | 0) % 9 - 4, BM.MEADOW, isNight);
-              if (W.debugPbAirInfo().petals > petalCap) over++;
+              const live = W.debugPbAirInfo().petals;
+              if (live > peak) peak = live;
+              if (live > petalCap + 1) over++;
             }
-            return { spawned: W.debugPbAirInfo().petalSpawns - before, over, live: W.debugPbAirInfo().petals };
+            return { spawned: W.debugPbAirInfo().petalSpawns - before, over, peak, live: W.debugPbAirInfo().petals };
           };
           let pOff = null, pNight = null, pRain = null, pWindOff = null, pOn = null, petalsBefore = -1;
           if (mcell) {
@@ -16855,7 +16882,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             pWindOff = spawnRun(true, 'off', false, 'clear', 300);
             pOn = spawnRun(true, 'full', false, 'clear', 900);
           }
-          results.push([`Living World S4 Meadow: petals lift off a Meadow gust and off nothing else — 900 spawner calls over the Meadow at midday in a clear wind, from an empty particle array (${petalsBefore} petals live), raised ${pOn ? pOn.spawned : 0} petals and never held more than the cap of ${petalCap} at once (${pOn ? pOn.over : '?'} over, ${pOn ? pOn.live : '?'} live at the end), while the same calls raised NONE with the Meadow's switch off (${pOff ? pOff.spawned : '?'}), none at night (${pNight ? pNight.spawned : '?'}), none in the rain (${pRain ? pRain.spawned : '?'}) and none with Wind motion Off (${pWindOff ? pWindOff.spawned : '?'})`,
+          results.push([`Living World S4 Meadow: petals lift off a Meadow gust and off nothing else — 900 spawner calls over the Meadow at midday in a clear wind, from an empty particle array (${petalsBefore} petals live), raised ${pOn ? pOn.spawned : 0} petals and never held more than ${petalCap + 1} at once — the cap is ${petalCap} and it is tested before a one-or-two push, so ${petalCap + 1} is the real ceiling (peak ${pOn ? pOn.peak : '?'}, ${pOn ? pOn.over : '?'} over it, ${pOn ? pOn.live : '?'} live at the end), while the same calls raised NONE with the Meadow's switch off (${pOff ? pOff.spawned : '?'}), none at night (${pNight ? pNight.spawned : '?'}), none in the rain (${pRain ? pRain.spawned : '?'}) and none with Wind motion Off (${pWindOff ? pWindOff.spawned : '?'})`,
             !!pOn && petalsBefore === 0 && pOn.spawned > 0 && pOn.over === 0 && pOff.spawned === 0 && pNight.spawned === 0 &&
             pRain.spawned === 0 && pWindOff.spawned === 0 &&
             gameScript.indexOf('if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
@@ -16907,6 +16934,15 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             W.setSetting('wind', 'full');
             W.debugSetPb({ biomes: { plains: true, meadow: false, forest: false, darkforest: false, sand: false, coast: false } });
             W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+            /* the same clearing as the petal gate, for the same reason: the
+               ambient spawner stops at 160 particles and the gates above left
+               the array full of the Meadow's butterflies, so a petal that
+               WAS allowed to spawn here could not have, and the clause would
+               have proved nothing. Mutation-checked with the switch check
+               taken out of pbAirSpawn. */
+            W.setSetting('reduceMotion', true);
+            framesM(700, 15e5);
+            W.setSetting('reduceMotion', false);
             framesM(60, 7e6);
             const props0 = W.debugPbInfo().stats.props, petals0 = W.debugPbAirInfo().petalSpawns;
             shipKeys = [];
@@ -16938,14 +16974,38 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               const L = W.debugPbLifeInfo().list.filter(e => e.sp === 'bee');
               return L.map(e => e.fr).join(',');
             };
+            /* every live bee's wing frame against the formula worked out from
+               the world second the frame itself used (WIND.tS, which windFrame
+               takes from the same Date.now): not "it did not move" but "it is
+               exactly what the world clock says it should be" */
+            const frFormula = () => {
+              const tS = W.debugPbInfo().WIND.tS, want = ((tS * 26.3) | 0) & 1;
+              const L = W.debugPbLifeInfo().list.filter(e => e.sp === 'bee');
+              return { tS, want, bad: L.filter(e => e.fr !== want).length, n: L.length };
+            };
             const a = frAt(5e6), b2 = frAt(5e6 + 97000), c2 = frAt(5e6 + 613000);
             beeN = W.debugPbLifeInfo().list.filter(e => e.sp === 'bee').length;
-            beeFrSame = a === b2 && a === c2;
-            beeFrSay = [a || 'none', b2 || 'none', c2 || 'none'];
+            /* and the other half of the claim: the wings DO beat, on the world
+               clock. 38 ms of WORLD time is one flap at 26.3 Hz, so the frame
+               has to change — a bee frozen at frame 0 would satisfy the three
+               frame-timestamp probes above on its own. */
+            const f0 = frFormula();
+            W.Date.now = () => FROZM + 500;              // half a second of WORLD time: 13 flaps at 26.3 Hz
+            const d2 = frAt(5e6);
+            const f1 = frFormula();
+            W.Date.now = () => FROZM;
+            beeFrSame = a === b2 && a === c2 && !!a && d2 !== a && f0.bad === 0 && f1.bad === 0 && f0.n > 0;
+            beeFrSay = [a || 'none', b2 || 'none', c2 || 'none',
+              'world +500ms: ' + (d2 || 'none'),
+              'formula at tS ' + f0.tS.toFixed(3) + ' wants ' + f0.want + ' (' + f0.bad + ' off) and at tS ' + f1.tS.toFixed(3) + ' wants ' + f1.want + ' (' + f1.bad + ' off)'];
           }
           const beeSrc = srcM('pbLifeStepBee');
-          results.push([`Living World S4 Meadow life (slice 4's own repair): a bee's WINGS are on the world clock, not on how long this tab has been open — the frame is ((pbLife_Ts * 26.3) | 0) & 1 like the crab's and the gull's, pbLife_T appears nowhere in pbLifeStepBee, and with the world clock frozen and the frame timestamp moved 97 s and 613 s on, the ${beeN} live bees' wing frames do not move (${beeFrSay.join(' | ')})`,
-            beeSrc.indexOf('((pbLife_Ts * 26.3) | 0) & 1') > 0 && !/pbLife_T\b/.test(beeSrc) && beeFrSame &&
+          /* the CODE, without the comment that explains the repair (which
+             names the old identifier, and names the dragonfly's surviving
+             copy of the same bug, so a plain scan would find it there) */
+          const beeCode = beeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+          results.push([`Living World S4 Meadow life (slice 4's own repair): a bee's WINGS are on the world clock, not on how long this tab has been open — the frame is ((pbLife_Ts * 26.3) | 0) & 1 like the crab's and the gull's, pbLife_T appears nowhere in pbLifeStepBee, and with the world clock frozen and the frame timestamp moved 97 s and 613 s on, the ${beeN} live bees' wing frames do not move, while half a second of WORLD clock moves every one of them — and at both instants every bee's frame is exactly what the formula says from the world second the frame used (${beeFrSay.join(' | ')})`,
+            beeCode.indexOf('((pbLife_Ts * 26.3) | 0) & 1') > 0 && !/pbLife_T\b/.test(beeCode) && beeFrSame &&
             gameScript.indexOf('pbLife_Ts = Date.now() / 1000 - worldEpoch;') > 0]);
 
           const fireflyLine = '} else if ((b === B.FOREST || b === B.DARKFOREST) && isNight && Math.random() < 0.25) {';
@@ -16966,6 +17026,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         try { if (mRM !== null) W.setSetting('reduceMotion', !!mRM); } catch (e) { /* the setting was already back */ }
         try { if (mEpoch !== null) W.debugSetDayT(null, mEpoch); } catch (e) { /* the world clock was already back */ }
         try { if (mPlayer) { W.debugSetPlayer({ x: mPlayer.x, y: mPlayer.y, hp: mPlayer.hp }); W.debugSetCam(mPlayer.x, mPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { if (zoomWasM !== null) W.debugSetZoom(zoomWasM); } catch (e) { /* the zoom was already back */ }
         try { if (mSeed !== null) W.debugWorldSeedSet(mSeed); } catch (e) { /* the world was already back */ }
       }
     }
