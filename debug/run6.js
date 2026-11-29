@@ -498,17 +498,18 @@ const STUB = `
         take(`tree ${kind}/${sb}/${v}/${k}`, () => pbTreeSprite(kind, sb, v, k, px, false));
       for (const kind of PB_PROPS.meadow) for (let v = 0; v < 6; v++)
         take(`prop ${kind}/${v}`, () => pbPropSprite(kind, v, px, true));
-      /* and the Meadow's own ambient creature, the bee: both wing frames,
-         both facings. NOTE for the report, not a failure here: pbLifeMakeDef
-         has no bee branch, so sp 6 falls through to the dragonfly grid and
-         the dragonfly palette — what bakes is a blue-and-teal dragonfly. */
-      pbLifePx = px;
-      const beeQ = [];
-      for (let fr = 0; fr < 2; fr++) for (const face of [1, -1]) {
-        const q = take(`bee ${fr}/${face}`, () => pbLifeSprite(6, fr, face, 0));
-        if (q) beeQ.push(q.cols + 'c/' + q.solid + 'px');
-      }
-      out.bee = { n: beeQ.length, say: beeQ.join(' '), key: pbLifeDefs[((6 * 8 + 0) * 2 + 1) * 4] ? pbLifeDefs[((6 * 8 + 0) * 2 + 1) * 4].key : '?' };
+      /* The Meadow's own ambient creature, the bee, has NO sprite to bake:
+         pbDrawLifeAir draws it live, as three art pixels of gold, three of
+         dark and a wing that swaps colour with its frame, snapped to the art
+         grid (`if (c.sp === PB_LIFE_BEE)`). So there is nothing for this
+         block to ask the forge for, and asking anyway would bake something
+         the game never draws — pbLifeMakeDef has no bee branch, so
+         pbLifeSprite(6, ...) returns the DRAGONFLY grid in the dragonfly's
+         palette, dead code for the bee. What is checked here instead is that
+         the live path is still the live path. */
+      out.bee = { live: /if \(c\.sp === PB_LIFE_BEE\) \{/.test(pbDrawLifeAir.toString()),
+                  gold: pbDrawLifeAir.toString().indexOf('#f2c22a') > 0,
+                  snapped: pbDrawLifeAir.toString().indexOf('x = Math.round(x / q) * q; y = Math.round(y / q) * q;') > 0 };
       out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
       /* THE MEADOW GROUND CHUNK BAKE. The Meadow is patchier than the Plains:
          the broadest 15x15 window on this seed holds 196 of 225 Meadow tiles,
@@ -548,10 +549,10 @@ const STUB = `
     });
     const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
     const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
-    console.log(`S4 Meadow scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; bee ${r.bee && r.bee.say} (key ${r.bee && r.bee.key}); ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
-    results.push([`Living World S4 Meadow forge (run6): every Meadow scenery sprite bakes for real — ${r.n} flower-and-grass tuft, tree, clover-and-stone prop and bee sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M`,
+    console.log(`S4 Meadow scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; bee drawn live ${r.bee && JSON.stringify(r.bee)}; ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
+    results.push([`Living World S4 Meadow forge (run6): every Meadow scenery sprite bakes for real — ${r.n} flower-and-grass tuft, tree and clover-and-stone prop sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M. The Meadow's bee asks the forge for nothing: it is drawn live in pbDrawLifeAir, gold and dark with a wing that swaps with its frame, snapped to the art grid (live ${r.bee && r.bee.live}, gold ${r.bee && r.bee.gold}, snapped ${r.bee && r.bee.snapped})`,
       r.n >= 130 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
-      !!r.bee && r.bee.n === 4 && !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+      !!r.bee && r.bee.live && r.bee.gold && r.bee.snapped && !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
     results.push([`Living World S4 Meadow perf (run6): a bake stays inside the 6 ms budget with the Meadow on — ${r.n} scenery sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles Meadow) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks; the first, cold chunk — which also generates the 192x192 Meadow ground texture (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it) and bakes whatever clover it meets — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
       avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
   }
