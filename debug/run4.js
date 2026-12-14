@@ -17473,7 +17473,15 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const fireflyNF = (gameScript.match(/kind: "firefly"/g) || []).length;
           const fireflyGold = gameScript.indexOf('col: "#ffe89a", size: 1.8, kind: "firefly", ph: Math.random() * 9 });') > 0;
           results.push([`Living World S4 Forest: the build that ships today is untouched by any of this — 20 frames standing in the middle of ${fcell ? fcell[2] : '?'}/225 Forest tiles with the real switches (plains true, forest false) asked the forge for ${shipForestKeys.length} Forest sprites, lit ${shipDap} dapples and ${shipShaft} shafts at the dusk hour when both would be at their strongest, and planned ${shipDeerPlan === 0 ? 'no' : 'A'} deer (the ${shipTuftsF} tufts and ${shipPropsF} ground props it did draw are the Plains', whose switch ships ON — not one of them carries the Forest's biome id or either of its two tree kinds); and the Forest DOES get the fireflies the art skill's locked rule gives it — gold #ffe89a, Forest and Dark Forest, night only (${fireflyNF} spawn, gold ${fireflyGold}) — which belong to main's ambient spawner and so are untouched by the Forest's switch either way`,
-            !!fcell && shipForestKeys.length === 0 && shipDap === 0 && shipShaft === 0 &&
+            /* shipTuftsF > 0 is load-bearing, not decoration: it is what
+               stops this clause passing VACUOUSLY. Mutation-checked —
+               letting pbBuildTufts ignore the biome switch made the whole
+               tuft pass draw nothing at all (0 tufts, not 70), so "0 Forest
+               sprites" was true for the wrong reason and this clause passed
+               a mutation three other clauses caught. The pass must be ALIVE
+               and drawing the Plains' tufts while drawing none of the
+               Forest's. Strengthened, never relaxed. */
+            !!fcell && shipForestKeys.length === 0 && shipTuftsF > 0 && shipDap === 0 && shipShaft === 0 &&
             shipDeerPlan === 0 && fireflyNF === 1 && fireflyGold && gameScript.indexOf(fireflyLineF) > 0 &&
             gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: false, darkforest: false, sand: false, coast: false };') > 0]);
         }
