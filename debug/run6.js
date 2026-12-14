@@ -557,6 +557,100 @@ const STUB = `
       avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
   }
 
+  /* ---- 10. Living World S4: the FOREST through the REAL forge -----------
+     Slice 5, the same shape as blocks 8 and 9 and measured the same way.
+     run4 proves the Forest's keys, its texture, its deer, its light and its
+     budgets without a canvas; these are the figures that need a real one:
+     what a Forest sprite actually comes out as (the fern undergrowth, the
+     broad-and-pine mix in three heights, the five woodland props and the
+     DEER, which unlike the Meadow's bee really does go through the forge),
+     and what a Forest ground chunk actually costs to bake. The Forest's
+     switch is put back to false. */
+  {
+    const r = await p.evaluate(() => {
+      const out = { n: 0, nulls: [], bad: [], ms: [], maxC: 0, minSolid: 1e9, cache: null, gc: null, tex: null, deer: null };
+      const scan = (e) => { const d = e.cv.getContext('2d').getImageData(0, 0, e.W, e.H).data, cols = new Set(); let bad = 0, solid = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] && d[i + 3] !== 255) bad++; if (d[i + 3] === 255) { solid++; cols.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); } } return { bad, solid, cols: cols.size }; };
+      const freeBudget = () => { pbLeft = 1e9; pbMsLeft = 1e9; pbTreeLeft = 1e9; pbTreeMsLeft = 1e9; pbForceLeft = 1e9; pbBackoffUntil = 0; };
+      const take = (name, mk) => { freeBudget(); const t0 = performance.now(); const e = mk(); out.ms.push(performance.now() - t0); out.n++;
+        if (!e) { out.nulls.push(name); return null; }
+        const q = scan(e); out.maxC = Math.max(out.maxC, q.cols); out.minSolid = Math.min(out.minSolid, q.solid);
+        if (q.bad || q.cols > FORGE_MAX_COLORS || q.solid < 4) out.bad.push(`${name}: ${q.bad} partial, ${q.cols} cols, ${q.solid} solid`);
+        return q; };
+      PIXEL_BIOMES.plains = false; PIXEL_BIOMES.forest = true;
+      groundCacheReset(); pbTuftLists.clear(); forgeCache.clear(); forgeCachePx = 0;
+      pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+      const px = pbPx();
+      /* the Forest's tufts: grass (kind 0) and the FERN kind (3), its
+         undergrowth, which no other biome draws — 3 variants x 5 lean frames */
+      for (const kind of [0, 3]) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++)
+        take(`tuft ${kind}/${v}/${k}`, () => pbTuftSprite(kind, v, k, B.FOREST, px));
+      /* its trees: broad and pine, the two kinds pbTreeKind gives no other
+         biome, x 3 heights x 2 variants x 5 lean frames */
+      for (const kind of ['broad', 'pine']) for (let sb = 0; sb < 3; sb++) for (let v = 0; v < 2; v++) for (let k = -2; k <= 2; k++)
+        take(`tree ${kind}/${sb}/${v}/${k}`, () => pbTreeSprite(kind, sb, v, k, px, false));
+      /* and its woodland ground props (the list names mushrooms twice, so the
+         five distinct kinds are taken once each) */
+      for (const kind of ['mushrooms', 'stump', 'log', 'mossrock', 'roots']) for (let v = 0; v < 6; v++)
+        take(`prop ${kind}/${v}`, () => pbPropSprite(kind, v, px, true));
+      /* THE DEER. Unlike the Meadow's bee, the Forest's own ambient creature
+         really is a forged sprite: pbLifeMakeDef has a DEER branch, so every
+         one of its six frames (stand, graze, two walks, a passing frame and
+         the leap) bakes for real, both ways round and in both variants — the
+         doe and the buck, which is what v === 1 selects. */
+      const deerN0 = out.n;
+      for (let fr = 0; fr < 6; fr++) for (const face of [0, 1]) for (const v of [0, 1])
+        take(`deer ${fr}/${face}/${v}`, () => pbLifeSprite(PB_LIFE_DEER, fr, face, v));
+      out.deer = { n: out.n - deerN0, pal: PB_LIFE_PAL.deer.B, buck: /pbLifeDeerGrid\(fr, v === 1\)/.test(pbLifeMakeDef.toString()) };
+      out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
+      /* THE FOREST GROUND CHUNK BAKE. The Forest is the widest of the three
+         grass bands on this seed, so the scan asks for block 8's own 200. */
+      let pc = null;
+      for (let r2 = 0; r2 < 9000 && !pc; r2++) {
+        const tx = 60 + (r2 * 71) % (N - 120), ty = 60 + (r2 * 131) % (N - 120);
+        let n = 0;
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (biomeAt(tx + dx, ty + dy) === B.FOREST) n++;
+        if (n >= 200) pc = [tx, ty, n];
+      }
+      out.gc = { chunks: 0, cold: -1, avg: -1, max: -1, tiles: GC_TILES, at: pc };
+      if (pc) {
+        debugSetPlayer({ x: pc[0], y: pc[1] }); debugSetCam(pc[0], pc[1]);
+        groundCacheReset(); camOffset();
+        /* the texture is generated lazily by the first Forest tile that asks
+           for it, so the COLD chunk below carries the whole of pbTexGen —
+           and the Forest's is the most expensive of the three grass biomes,
+           because its moss pass walks all 192x192 art pixels. Reported,
+           never gated (the biome recipe's step 4). */
+        pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+        const cx0 = Math.floor(pc[0] / GC_TILES), cy0 = Math.floor(pc[1] / GC_TILES);
+        let cv = null; const gms = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          freeBudget();
+          const t0 = performance.now();
+          cv = gcBake(cx0 + dx, cy0 + dy, cv) || cv;
+          gms.push(performance.now() - t0);
+        }
+        const warm = gms.slice(1);
+        out.gc.chunks = gms.length; out.gc.cold = gms[0];
+        out.gc.avg = warm.reduce((a, b) => a + b, 0) / warm.length;
+        out.gc.max = Math.max.apply(null, warm);
+        out.tex = { gen: pbStats.texGen, ms: pbStats.texMs };
+      }
+      PIXEL_BIOMES.forest = false; PIXEL_BIOMES.plains = true;      // back to the switches that ship
+      groundCacheReset(); pbTuftLists.clear();
+      return out;
+    });
+    const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
+    const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
+    console.log(`S4 Forest scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; deer sprites ${r.deer && JSON.stringify(r.deer)}; ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
+    results.push([`Living World S4 Forest forge (run6): every Forest scenery sprite bakes for real — ${r.n} fern-and-grass tuft, broad-and-pine tree, woodland-prop and DEER sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M. Unlike the Meadow's bee the Forest's own creature really does go through the forge: ${r.deer ? r.deer.n : 0} deer sprites, six frames both ways round in the doe and the buck (${r.deer && r.deer.buck}), in the deer's own palette (${r.deer && r.deer.pal})`,
+      r.n >= 130 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
+      !!r.deer && r.deer.n === 24 && r.deer.buck && r.deer.pal === '#b98b5c' &&
+      !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+    results.push([`Living World S4 Forest perf (run6): a bake stays inside the 6 ms budget with the Forest on — ${r.n} scenery and creature sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles Forest) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks; the first, cold chunk — which also generates the 192x192 Forest ground texture (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it, the dearest of the three grass biomes because its moss pass walks every art pixel) and bakes whatever mushrooms, stumps and logs it meets — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
+      avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
+  }
+
   if (errs.length) results.push(['S4 run6: no page errors (' + errs.slice(0, 3).join(' | ') + ')', false]);
   await b.close();
   let ok = true;
