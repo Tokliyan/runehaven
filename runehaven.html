@@ -23183,7 +23183,18 @@ function pbLifeStepDeer(g, u) {
     const L = pbLifeFlee(g.id * 4 + i, x, y, 0, g.lvl, PB_LIFE_DEER_FLEE, PB_LIFE_DEER_CLEAR, 4.6, 0.55, 10);
     if (L) { x += L.ox; y += L.oy; }
     if (L && L.mv === 1) {                              // the bolt: gather and leap
-      fr = (((pbLife_T / 95) | 0) & 1) ? 5 : 3; hop = fr === 5 ? 2.4 : 0;
+      /* Slice 5 review: the bolt's gather-and-leap frame is the WORLD
+         clock's, like every other frame this function picks (pbLife_Ts *
+         4.4 for the walk home, * 0.21 for the graze) and like the bee's
+         wings after slice 4's own repair. pbLife_T is ms since THIS page
+         loaded, so two clients watching the same deer bolt at the same
+         world moment drew it on opposite halves of the cycle — the one
+         thing the ambient-life pillar says must never happen. Same rate as
+         before (1000 / 95 = 10.5 a second, rounded as the bee's 26.3 was),
+         same lockstep inside a group, so the bolt looks exactly as it did.
+         (pbLifeStepDragon still carries the identical bug on pbLife_T / 52;
+         it is the coast slice's, as slice 4 recorded.) */
+      fr = (((pbLife_Ts * 10.5) | 0) & 1) ? 5 : 3; hop = fr === 5 ? 2.4 : 0;
       const sdx = L.ux - L.uy; if (Math.abs(sdx) > 0.05) fc = sdx > 0 ? 1 : -1;
     } else if (L && L.mv === 2) {                       // walking home
       fr = PB_LIFE_WALK[((pbLife_Ts * 4.4 + i) | 0) % 3];

@@ -17178,7 +17178,8 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              the cell the scan found: how many tufts a tile carries, how many
              of them are the FERN kind, how the tree mix and the three tree
              heights come out, and how thick the woodland props lie. */
-          let fTiles = 0, fTufts = 0, fFern = 0, fProps = 0;
+          let fTiles = 0, fTufts = 0, fFern = 0, fProps = 0, fRealTrees = 0;
+          const fRealSizes = [0, 0, 0];
           if (fcell) {
             const PPF = 0.1;                                   // PB_PROP_P.forest, pinned in the clause below
             for (let ty = fcell[1] - 40; ty <= fcell[1] + 40; ty++) for (let tx = fcell[0] - 40; tx <= fcell[0] + 40; tx++) {
@@ -17187,6 +17188,16 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               const plan = W.pbTuftPlan(tx, ty, BF.FOREST);
               if (plan[0] > 0) { fTufts += plan[0]; if (plan[1] === 3) fFern += plan[0]; }
               if (W.hash2(tx, ty, 1931) <= PPF) fProps++;
+              /* the three heights over the trees that REALLY STAND here, not
+                 over a sweep of pbTreeSize's own domain. The two rules were
+                 written apart: featureTypeAt only grows a Forest tree where
+                 hash2(tx, ty, 91) > 0.42, and pbTreeSize buckets that same
+                 hash at 0.45 and 0.75 — so the smallest of the three is cut
+                 from the sliver (0.42, 0.45) and is about a twentieth of the
+                 forest, not the 45% a sweep of the function reports. Measured
+                 and reported, not changed: where a tree stands and how big it
+                 is are both owner-locked. */
+              if (W.featureTypeAt(tx, ty) === 'tree') { fRealTrees++; fRealSizes[W.pbTreeSize({ h: W.hash2(tx, ty, 91) })]++; }
             }
           }
           let pTilesF = 0, pTuftsF = 0;
@@ -17203,9 +17214,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             fSizes[W.pbTreeSize(f)]++;
           }
           const fTpt = fTufts / Math.max(1, fTiles), pTptF = pTuftsF / Math.max(1, pTilesF);
-          results.push([`Living World S4 Forest: the undergrowth, the tree mix and the three tree heights are what the Forest IS, and they are MEASURED here, not changed (the slice says the Forest looked good and nothing about its look may move) — over ${fTiles} Forest tiles around ${fcell ? fcell[0] + ',' + fcell[1] : '?'} on seed ${F_SEED}: ${fTufts} tufts, ${fTpt.toFixed(3)} a tile against the Plains' ${pTptF.toFixed(3)} (x${(fTpt / Math.max(1e-9, pTptF)).toFixed(2)}) — a forest floor is SPARSER than open field, which is the point — of which ${fFern} are the FERN undergrowth kind, ${(100 * fFern / Math.max(1, fTufts)).toFixed(1)}% of every Forest tuft, taken off the top of the same tile hash (h > 0.86 inside h > 0.72) rather than off a second noise field like the Meadow's flower drift; ${fProps} woodland ground props (${(fProps / Math.max(1, fTiles) * 100).toFixed(2)}% of tiles at PB_PROP_P.forest 0.1, the thickest of the three grass biomes, drawn from mushrooms/stump/log/mossrock/roots); trees come out ${(100 * fBroad / 4000).toFixed(0)}% broad / ${(100 * fPine / 4000).toFixed(0)}% pine (${fOther} neither) in three heights ${JSON.stringify(fSizes)} by pbTreeSize, and WHERE a tree stands is untouched`,
+          results.push([`Living World S4 Forest: the undergrowth, the tree mix and the three tree heights are what the Forest IS, and they are MEASURED here, not changed (the slice says the Forest looked good and nothing about its look may move) — over ${fTiles} Forest tiles around ${fcell ? fcell[0] + ',' + fcell[1] : '?'} on seed ${F_SEED}: ${fTufts} tufts, ${fTpt.toFixed(3)} a tile against the Plains' ${pTptF.toFixed(3)} (x${(fTpt / Math.max(1e-9, pTptF)).toFixed(2)}) — a forest floor is SPARSER than open field, which is the point — of which ${fFern} are the FERN undergrowth kind, ${(100 * fFern / Math.max(1, fTufts)).toFixed(1)}% of every Forest tuft, taken off the top of the same tile hash (h > 0.86 inside h > 0.72) rather than off a second noise field like the Meadow's flower drift; ${fProps} woodland ground props (${(fProps / Math.max(1, fTiles) * 100).toFixed(2)}% of tiles at PB_PROP_P.forest 0.1, the thickest of the three grass biomes, drawn from mushrooms/stump/log/mossrock/roots); trees come out ${(100 * fBroad / 4000).toFixed(0)}% broad / ${(100 * fPine / 4000).toFixed(0)}% pine (${fOther} neither) in three heights, which over a sweep of pbTreeSize's whole domain split ${JSON.stringify(fSizes)} but over the ${fRealTrees} trees that REALLY STAND on these tiles split ${JSON.stringify(fRealSizes)} — ${(100 * fRealSizes[0] / Math.max(1, fRealTrees)).toFixed(1)}% / ${(100 * fRealSizes[1] / Math.max(1, fRealTrees)).toFixed(1)}% / ${(100 * fRealSizes[2] / Math.max(1, fRealTrees)).toFixed(1)}%, because featureTypeAt only grows a Forest tree above hash 0.42 while pbTreeSize buckets that same hash at 0.45 and 0.75, so the smallest height is cut from a sliver; all three heights really do occur and WHERE a tree stands is untouched`,
             !!fcell && fTiles > 600 && fTufts > 0 && fFern > 0 && fTpt < pTptF && fBroad > 0 && fPine > 0 && fOther === 0 &&
             fSizes[0] > 0 && fSizes[1] > 0 && fSizes[2] > 0 && fProps > 0 &&
+            fRealTrees > 50 && fRealSizes[0] > 0 && fRealSizes[1] > 0 && fRealSizes[2] > 0 &&
+            gameScript.indexOf('if (clusterNoise(tx, ty) > 0.42 && h > 0.42) return "tree";') > 0 &&
             gameScript.indexOf('if (b === B.FOREST) return [h > 0.72 ? 1 : 0, h > 0.86 ? 3 : 0];') > 0 &&
             gameScript.indexOf('const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };') > 0 &&
             gameScript.indexOf('forest:     ["mushrooms", "stump", "log", "mossrock", "mushrooms", "roots"],') > 0 &&
@@ -17384,6 +17397,78 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              NOT gated on the Forest's switch and ship today — which is why
              this clause pins the branch and its colour rather than a count
              under the switch. */
+          /* ---- FOREST 9: the deer's BOLT runs on the WORLD clock --------
+             Slice 5's own repair, and the same defect slice 4 found in the
+             bee's wings one biome earlier. The bolt's gather-and-leap frame
+             was ((pbLife_T / 95) | 0) & 1 and pbLife_T is the rAF timestamp
+             — ms since THIS page loaded — so two clients watching the same
+             deer bolt at the same world moment drew it on opposite halves
+             of the cycle. It is now the world clock's at the same rate
+             (1000 / 95 = 10.5 a second). Proved the two ways the bee's was:
+             the line itself, and — at two WORLD instants whose formula
+             wants opposite halves of the cycle — every deer actually on a
+             bolt frame showing exactly the half the world clock asks for.
+             The bolt branch needs a frightened deer, so the player is stood
+             on top of one to make it bolt for real.
+
+             What this gate deliberately does NOT do is the bee gate's other
+             probe — freeze the world clock and move the frame timestamp by
+             minutes. The bee hovers; a deer being chased is pushed by
+             pbLifeFlee at pbLife_Dt, the FRAME delta, so a 613 s frame jump
+             drives it straight to its maximum offset, mv falls back to 0 and
+             the deer leaves the bolt branch for "scared and held off"
+             (frame 0) — a real and deliberate frame-rate dependence in the
+             PUSH, not in the clock this gate is about. It was written that
+             way first and failed for exactly that reason; conformance to the
+             formula is the claim that tells the two apart. */
+          let deerN = 0, deerFrOk = false, deerFrSay = [], bolted = 0;
+          if (fcell) {
+            W.debugSetPb({ biomes: { plains: false, forest: true } });
+            W.setSetting('wind', 'full');
+            fDay0 = fDay0 === null ? W.debugSetDayT(0.02) : (W.debugSetDayT(0.02), fDay0);   // dawn: the deer are out
+            W.debugSetPlayer({ x: fcell[0], y: fcell[1] }); W.debugSetCam(fcell[0], fcell[1]);
+            W.Date.now = () => FROZF;                      // ONE world instant for every frame below
+            framesF(30, 4e6);
+            /* stand on the nearest deer so pbLifeFlee pushes it and the bolt
+               branch (L.mv === 1) is the branch actually under test */
+            const near = W.debugPbLifeFind ? W.debugPbLifeFind('deer') : [];
+            if (near && near.length) { W.debugSetPlayer({ x: near[0].x, y: near[0].y }); W.debugSetCam(near[0].x, near[0].y); }
+            /* every deer on a bolt frame, against the half the WORLD clock
+               asks for at the instant the frame itself used (WIND.tS, which
+               windFrame takes from the same Date.now this gate pins) */
+            const wantAt = (tS) => ((((tS * 10.5) | 0) & 1) ? 5 : 3);
+            const conform = (frameT) => {
+              framesF(6, frameT);
+              const tS = W.debugPbInfo().WIND.tS, want = wantAt(tS);
+              const L = W.debugPbLifeInfo().list.filter(e => e.sp === 'deer');
+              const B = L.filter(e => e.fr === 3 || e.fr === 5);
+              return { tS, want, n: L.length, bolt: B.length, bad: B.filter(e => e.fr !== want).length,
+                       frames: L.map(e => e.fr).join(',') };
+            };
+            const q0 = conform(45e5);
+            /* a world instant whose formula wants the OTHER half: one beat is
+               1000 / 10.5 = 95.2 ms, so a short sweep finds the flip */
+            let flipMs = 0;
+            for (let ms = 10; ms <= 400 && !flipMs; ms += 10) if (wantAt(q0.tS + ms / 1000) !== q0.want) flipMs = ms;
+            if (!flipMs) flipMs = 96;
+            W.Date.now = () => FROZF + flipMs;
+            const q1 = conform(46e5);
+            W.Date.now = () => FROZF;
+            deerN = q0.n; bolted = q0.bolt;
+            deerFrOk = q0.bolt > 0 && q0.bad === 0 && q1.bolt > 0 && q1.bad === 0 && q1.want !== q0.want;
+            deerFrSay = [`world tS ${q0.tS.toFixed(3)} wants ${q0.want}: ${q0.bolt} of ${q0.n} deer on a bolt frame, ${q0.bad} off (${q0.frames})`,
+              `world +${flipMs} ms, tS ${q1.tS.toFixed(3)} wants ${q1.want}: ${q1.bolt} of ${q1.n}, ${q1.bad} off (${q1.frames})`];
+          }
+          const deerSrc = srcF('pbLifeStepDeer');
+          /* the CODE, without the comment that explains the repair (which
+             names the old identifier, and names the dragonfly's surviving
+             copy of the same bug, so a plain scan would find it there) */
+          const deerCode = deerSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+          results.push([`Living World S4 Forest life (slice 5's own repair): a bolting deer's GATHER-AND-LEAP is on the world clock, not on how long this tab has been open — the frame is ((pbLife_Ts * 10.5) | 0) & 1, the same shape slice 4 gave the bee's wings one biome earlier, pbLife_T appears nowhere in pbLifeStepDeer, and at two world instants whose formula wants opposite halves of the cycle, every one of the ${bolted} deer actually bolting (of ${deerN} live) is on exactly the half the world clock asks for (${deerFrSay.join(' | ')})`,
+            deerCode.indexOf('((pbLife_Ts * 10.5) | 0) & 1') > 0 && !/pbLife_T\b/.test(deerCode) && deerFrOk &&
+            deerN > 0 && bolted > 0 &&
+            gameScript.indexOf('pbLife_Ts = Date.now() / 1000 - worldEpoch;') > 0]);
+
           const fireflyLineF = '} else if ((b === B.FOREST || b === B.DARKFOREST) && isNight && Math.random() < 0.25) {';
           const fireflyNF = (gameScript.match(/kind: "firefly"/g) || []).length;
           const fireflyGold = gameScript.indexOf('col: "#ffe89a", size: 1.8, kind: "firefly", ph: Math.random() * 9 });') > 0;
