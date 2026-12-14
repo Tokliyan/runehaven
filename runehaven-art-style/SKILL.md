@@ -53,6 +53,116 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2026-12-14 (Living World S4 — FOREST, daily slice 5) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.forest` ships **false** and nothing here is in `main`: the Forest
+in the game today is exactly main's. Before/after GIFs for the owner are in
+`docs/nightly/forest-*.gif` (day, dusk, night, a wind closeup, a forest-plains
+border, plus two extras explained below); the full slice report is
+`docs/nightly/5.md`. The owner flips the switch after he has seen them.
+
+The slice's own instruction was "Forest looked good; change nothing about its
+look", and nothing about how the Forest looks moved. What it is, with the
+switch on:
+- **A forest floor, not a lawn.** `pbTexGen(B.FOREST)` is a 192-art-px tileable
+  texture of **14 colours**, every green derived from `PAL[B.FOREST]` `#75a355`
+  through `pbMix`. It lays **520 blades** against the Plains' 820 and the
+  Meadow's 1000 — sparser on purpose — then adds the three things no other
+  grass biome's texture has: 420 leaf-litter marks in three browns, 34 twigs,
+  and a moss pass that walks every one of the 192x192 art pixels. Its four
+  grass tones differ from both the Plains' and the Meadow's, so forest grass
+  detail is never field green.
+- **Undergrowth off the top of the tile hash.** `pbTuftPlan` gives the Forest
+  `[h > 0.72 ? 1 : 0, h > 0.86 ? 3 : 0]` — the **FERN** kind, which no other
+  biome draws, on the top slice of the same hash that decides whether there is
+  a tuft at all. Measured: **0.289 tufts a tile against the Plains' 0.555**
+  (x0.52), **50.8% of them ferns**. A forest floor is sparser than open field.
+- **Two tree kinds of its own**, `broad` and `pine` at 38% / 62%, which
+  `pbTreeKind` hands to no other biome — so although `pbTreeDraw` takes no
+  biome, a Forest tree can never be served another biome's canopy.
+- **The thickest ground props of the three grass biomes**, `PB_PROP_P.forest`
+  0.1 a tile (measured 9.50%) from mushrooms, stump, log, mossrock and roots,
+  all baked into the ground chunk.
+- **Deer at dawn and dusk**, hours `[0, 0.12]` and `[0.44, 0.62]`. The deer is
+  the one ambient kind whose habitat reaches past its own biome: a Forest tile
+  always, and a Plains tile within two tiles of Forest **only while the
+  Forest's switch is on**. Unlike the Meadow's bee it really is a forged
+  sprite — 24 of them, six frames both ways round in doe and buck.
+- **Dapple and shafts, the only part of S4 that draws light rather than
+  scenery.** Up to 96 moving light patches on the floor whenever the sun is up,
+  and up to 6 shafts in the air but **only while the sun is LOW** (dawn
+  0.03-0.14, dusk 0.38-0.52). Measured: 71 dapples and 5 shafts at day 0.08,
+  71 and 0 at midday, 71 and 5 at 0.45, and nothing at all at 0.55 or at night.
+- **Repaired tonight:** a bolting deer's gather-and-leap frame came from
+  `pbLife_T`, the rAF timestamp, so two clients watching the same deer bolt at
+  the same world moment drew it on opposite halves of the cycle. It is now
+  `((pbLife_Ts * 10.5) | 0) & 1` — the world clock, same rate (1000 / 95),
+  same lockstep, same look. **This is the identical defect slice 4 found in
+  the bee's wings**; that slice's note named `pbLifeStepDragon` as the last
+  copy and missed the deer. `pbLifeStepDragon` still has it and stays the
+  coast slice's.
+- **The Forest's fireflies are NOT S4's.** The locked rule (gold `#ffe89a`,
+  Forest and Dark Forest, night only) is satisfied by main's pre-S4 ambient
+  spawner, which is `Math.random`-driven, camera-local and never consults
+  `PIXEL_BIOMES.forest` — so they ship today and the switch does not touch
+  them either way. There is no firefly anywhere inside the module.
+- **Known problems, none fixed in this slice** (all measured in
+  `docs/nightly/5.md`): **"Wind motion: Off" does not stop the dapple's shimmer
+  or the shafts' pulse** — `f.still` is reduce-motion only and three
+  free-running sines ignore `WIND.amp`, so the light keeps crawling while
+  every tree and tuft is frozen; this is the same design call the owner has
+  already reserved about the tide (coast note 2) and one answer settles both.
+  **`canopy()` leans the broad canopy the wrong way round** — the lean
+  argument `1.15 - 0.7*fy` *decreases* with height, so a size-2 broad tree's
+  bottom lobes shift 3.30 px and its top lobes 1.65 px, against the trees
+  header's own "offset grows with height"; the pine path gets it right, and
+  the fix is blocked because `canopy()` is shared with the oak and elm the
+  Plains ships. **The fern's variant 1 is clipped at its own bake edge**,
+  reaching -10.31 and +9.78 against `PB_TUFT_BOX`'s +/-9 at the two strongest
+  lean frames — one tuft in six, and `PB_TUFT_BOX` is shared with every
+  shipped biome. **The shaft lean clamp binds for essentially every shaft**, so
+  shafts in one clearing fan out at different angles instead of running along
+  one sun. **The smallest of the three tree heights is 5.3% of real trees**
+  (featureTypeAt grows a Forest tree above hash 0.42, pbTreeSize buckets the
+  same hash at 0.45) — and next door it is worse and not the Forest's: Plains
+  and Meadow trees need `h > 0.965`, so every one of them is the largest size
+  and the Plains entry's "three sizes" is not true today. **Tree and prop
+  colours are literals**, carried character for character from the legacy
+  `drawTree`, not derived from `PAL[B.FOREST]`. **The two light layers are the
+  only Forest things not snapped to whole backing pixels**, which is why the
+  shimmer above is visible at all. And the **forest-plains seam** is the same
+  untextured staircase the Meadow slice recorded — `forest-border.gif`.
+- **Cost.** Real frames per second at the Forest spot, interleaved on/off in
+  one session (`debug/s4fps.js forest 0.45`, the dusk hour so both light layers
+  are alight): **x0.863 at zoom 1.0 and x0.862 at the 1.6x default**, limit
+  1.15 — the forged Forest is *cheaper* than the live art it replaces. In
+  deterministic canvas operations (run4): **x0.386** baked, x1.013 worst case
+  with the forge off. A warm Forest ground chunk bakes in 1.48 ms (1.90 worst)
+  against the 6 ms budget; the first, cold chunk, which also generates the
+  whole texture (2.80 ms of it — the dearest of the three grass biomes,
+  because the moss pass walks every art pixel), took **4.10 ms**: still inside
+  the budget and the closest of the three to it.
+- **Gates.** run4 2203 -> **2212 PASS / 0 FAIL**, run6 27 -> **29 PASS / 0
+  FAIL**, run3 and run5 clean (1366 coverage draws). **11 of 11 mutations
+  caught.** Both run4 numbers are from clean runs: three different run4
+  clauses have now gone red once each and green otherwise (an S2 emote gate in
+  slice 4, a Meadow petal gate and an S7 snow-speed gate tonight), all of them
+  pushed before the Forest block and none of them touching it — the report has
+  the five-run record and the S7 one's tell. Two of
+  tonight's own gates were strengthened rather than relaxed: the parity clause
+  passed a mutation three others caught, because with tufts ignoring the switch
+  the whole tuft pass drew nothing and "0 Forest sprites" was true for the
+  wrong reason; and the bolt-clock gate was rewritten after it failed for a
+  real reason that was not the repair — a chased deer is pushed at the FRAME
+  delta, so a minutes-long frame jump takes it out of the bolt branch
+  altogether. **Gate integrity:** count only rose, no gate silenced, no
+  threshold moved, zero deleted lines in `git diff -- debug/`, and the only
+  `runehaven.html` change is the deer's bolt-clock line.
+- Do not reintroduce: an ambient frame picked from `pbLife_T` instead of the
+  world clock (this is the second biome running); a Forest tuft keyed without
+  its biome; fireflies anywhere outside Forest and Dark Forest at night;
+  changing where the Forest's trees, tufts or props stand; a gradient anywhere
+  in the forged ground.
+
 ### 2026-11-29 (Living World S4 — MEADOW, daily slice 4) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.meadow` ships **false** and nothing here is in `main`: the Meadow
 in the game today is exactly main's. Before/after GIFs for the owner are in
