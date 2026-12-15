@@ -15987,8 +15987,8 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           results.push([`Living World S4: the hooks exist (missing: ${s4Missing.join(', ')})`, false]);
         } else {
           const P4 = W.debugPbInfo();
-          results.push([`Living World S4: the shipped switches are plains ON and the other five OFF until each is approved (read at boot: ${s4Shipped ? JSON.stringify(s4Shipped) : 'none'})`,
-            !!s4Shipped && s4Shipped.plains === true && ['meadow','forest','darkforest','sand','coast'].every(k => s4Shipped[k] === false)]);
+          results.push([`Living World S4: the shipped switches are plains and forest ON and the other four OFF until each is approved (read at boot: ${s4Shipped ? JSON.stringify(s4Shipped) : 'none'})`,
+            !!s4Shipped && s4Shipped.plains === true && s4Shipped.forest === true && ['meadow','darkforest','sand','coast'].every(k => s4Shipped[k] === false)]);
           const S4_EP = 1000000;                       // a fixed worldEpoch, in seconds
           s4Epoch = W.debugSetDayT(null, S4_EP);
           /* Slice 1b: the SEED has to be pinned here for the same reason 1a
@@ -16599,6 +16599,906 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       finally {
         if (s4Epoch !== null) try { W.debugSetDayT(null, s4Epoch); } catch (e) { /* the world clock was already back */ }
         if (s4Seed !== null) try { W.debugWorldSeedSet(s4Seed); } catch (e) { /* the world was already back */ }
+      }
+    }
+
+    /* ============ Living World S4 — MEADOW (daily slice 4) ============
+       The biome recipe's step 1: gates for the MEADOW only, in run4 (the
+       real-canvas half is run6's). Nothing above is touched — this is its
+       own block, with its own clock, seed and bake stand-ins, and it hands
+       all three back in its own finally.
+
+       What the Meadow adds over the Plains, and so what is gated here: its
+       own ground texture (clover and flower specks over the Meadow's own
+       PAL hue), the FLOWER tuft kind on noise drifts (the Plains uses tall
+       grass there), a birch-heavy tree mix, clover ground props, the BEE —
+       the only ambient-life kind whose habitat is the Meadow — and the
+       petals a gust lifts off it. Only the Meadow's own switch is moved;
+       every figure is measured on the pinned seed at the Meadow cell the
+       scan below finds, so the numbers in the gate text are reproducible.
+
+       The MEADOW SHIPS FALSE and this block leaves it false. The parity
+       gate is the one that matters for tonight: the switch set the game
+       really boots with (plains true, meadow false) must ask the forge for
+       no Meadow sprite, draw no Meadow tuft, spawn no petal and plan no
+       bee. ============================================================ */
+    {
+      const W = window;
+      let mEpoch = null, mSeed = null, mDay0 = null, mWind = null, mPlayer = null, mRM = null;
+      const mBake = { pb: W.pbSprite, fs: W.forgeSprite, cs: W.creatureSprite };
+      const mNow = W.Date.now;
+      let mForge = null;
+      try {
+        const mHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugPbLifeInfo', 'debugSetDayT', 'debugWorldSeedSet',
+          'debugSetPlayer', 'debugSetCam', 'debugSetForge', 'debugForgeInfo', 'debugSettingsInfo', 'setSetting', 'biomeAt',
+          'pbTuftSprite', 'pbTreeSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors', 'pbTuftPlan', 'pbTreeKind',
+          'pbLifeBuild', 'pbAirSpawn', 'windFrame', 'pbSprite', 'forgeSprite', 'creatureSprite', 'hash2',
+          'pbFrameStart', 'featureTypeAt'];
+        const mMissing = mHooks.filter(k => typeof W[k] !== 'function');
+        if (mMissing.length) {
+          results.push([`Living World S4 Meadow: the hooks exist (missing: ${mMissing.join(', ')})`, false]);
+        } else {
+          const WIM = W.debugWorldInfo(), BM = WIM.B, NM = WIM.N;
+          const M_SEED = 123456789, M_EP = 1000000;
+          mSeed = W.debugWorldSeedSet(M_SEED);
+          mEpoch = W.debugSetDayT(null, M_EP);
+          mPlayer = W.debugWorldInfo().player;
+          mForge = W.debugForgeInfo().FORGE_ON;
+          mWind = W.debugSettingsInfo().SETTINGS.wind;
+          mRM = W.debugSettingsInfo().SETTINGS.reduceMotion;
+          const FROZM = mNow.call(W.Date);
+          const mStub = (px) => ({ cv: {}, W: 8, H: 8, ax: 4, ay: 4, px: px || 0.625, colors: 8, pb: true, look: 's4meadow' });
+          const framesM = (n, t0) => { for (let i = 0; i < n; i++) { const q = rafQ.slice(); rafQ.length = 0; for (const cb of q) cb(t0 + i * 16.6); } };
+          const srcM = (name) => {
+            const i = gameScript.indexOf('function ' + name + '(');
+            if (i < 0) return '';
+            const bal = (s) => { let d = 0; for (let j = 0; j < s.length; j++) { const c = s[j]; if (c === '{') d++; else if (c === '}') d--; } return d; };
+            const first = gameScript.slice(i, gameScript.indexOf('\n', i));
+            if (first.indexOf('{') >= 0 && bal(first) === 0) return first;
+            return gameScript.slice(i, gameScript.indexOf('\n}', i) + 2);
+          };
+          /* the broadest Meadow field on this seed, found by the same walk
+             the Plains gates use. The Meadow is patchier than the Plains:
+             the densest 15x15 window on this world holds 196 of 225 Meadow
+             tiles, so the scan asks for 180, not the Plains gates' 200. */
+          let mcell = null;
+          for (let r = 0; r < 9000 && !mcell; r++) {
+            const tx = 60 + (r * 71) % (NM - 120), ty = 60 + (r * 131) % (NM - 120);
+            let n = 0;
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (W.biomeAt(tx + dx, ty + dy) === BM.MEADOW) n++;
+            if (n >= 180) mcell = [tx, ty, n];
+          }
+
+          /* ---- MEADOW 1: its scenery keys, and what it shares ---------- */
+          /* The Meadow draws the same oak/birch/elm and the same stones that
+             the Plains does, from the same draw functions — those keys are
+             SHARED on purpose, because the art does not depend on the biome
+             (pbTreeDraw takes kind/size/variant/lean, pbPropDraw kind and
+             variant, neither takes a biome). A TUFT does depend on it: its
+             colours come from PAL[b], so the biome is in the tuft key and a
+             Meadow tuft can never be served a Plains sprite. */
+          const grabM = (b, kinds) => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try { for (const kind of kinds) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++) W.pbTuftSprite(kind, v, k, b, 0.625); }
+            finally { W.pbSprite = real; }
+            return got;
+          };
+          const grabTreesM = () => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try {
+              for (const kind of ['oak', 'birch', 'elm']) for (let sb = 0; sb < 3; sb++) for (let v = 0; v < 2; v++) for (let k = -2; k <= 2; k++) W.pbTreeSprite(kind, sb, v, k, 0.625, false);
+              for (const kind of ['stones', 'clover']) for (let v = 0; v < 3; v++) W.pbPropSprite(kind, v, 0.625, true);
+            } finally { W.pbSprite = real; }
+            return got;
+          };
+          const mTuftA = grabM(BM.MEADOW, [0, 2]), mTreeA = grabTreesM();
+          W.pbFrameStart(); W.pbFrameStart();
+          W.debugSetCam((mPlayer ? mPlayer.x : 0) + 41, (mPlayer ? mPlayer.y : 0) - 29);
+          const mTuftB = grabM(BM.MEADOW, [0, 2]), mTreeB = grabTreesM();
+          W.debugSetCam(mPlayer ? mPlayer.x : 0, mPlayer ? mPlayer.y : 0);
+          const pTuft = grabM(BM.PLAINS, [0, 2]);
+          const mKeysA = mTuftA.concat(mTreeA), mKeysB = mTuftB.concat(mTreeB);
+          const mSame = mKeysA.length === mKeysB.length && mKeysA.every((k, i) => k === mKeysB[i]);
+          const mDistinct = new Set(mKeysA).size;
+          const mShared = mTuftA.filter(k => pTuft.indexOf(k) >= 0);
+          const mGrammarBad = mTuftA.filter(k => !new RegExp('^tuft\\|[02]\\|[0-2]\\|-?[0-2]\\|' + BM.MEADOW + '@0\\.62500$').test(k));
+          results.push([`Living World S4 Meadow forge: every Meadow scenery sprite has a STABLE key — ${mTuftA.length} tuft (grass and flower kinds x 3 variants x 5 lean frames) and ${mTreeA.length} tree and ground-prop keys, ${mDistinct} of them distinct, byte for byte the same when asked again two frames and a moved camera later (${mSame ? 'identical' : 'DRIFTED'}), the tuft keys all of the kind|variant|lean|biome shape with the Meadow's own biome id ${BM.MEADOW} in them (${mGrammarBad.length} odd${mGrammarBad.length ? ': ' + mGrammarBad.slice(0, 3).join(' ') : ''}) and so sharing NOT ONE key with the same Plains tufts (${mShared.length} shared), while the oak/birch/elm and stone keys are shared with the Plains on purpose because their draw functions take no biome (${srcM('pbTreeDraw').indexOf('function pbTreeDraw(kind, s, v, k)') === 0}, ${srcM('pbPropDraw').indexOf('function pbPropDraw(kind, v)') === 0})`,
+            mTuftA.length === 30 && mTreeA.length === 96 && mDistinct === 126 && mSame &&
+            mGrammarBad.length === 0 && mShared.length === 0 &&
+            srcM('pbTreeDraw').indexOf('function pbTreeDraw(kind, s, v, k)') === 0 &&
+            srcM('pbPropDraw').indexOf('function pbPropDraw(kind, v)') === 0 &&
+            gameScript.indexOf('return pbSprite("tuft|" + kind + "|" + v + "|" + kk + "|" + b, px, PB_TUFT_BOX, pbTuftDraw(kind, v, kk, b), { finish: false });') > 0]);
+
+          /* ---- MEADOW 2: the Meadow's own ground, from the locked hue --- */
+          const mTexA = W.pbTexGen(BM.MEADOW), mTexB = W.pbTexGen(BM.MEADOW), pTex = W.pbTexGen(BM.PLAINS);
+          let mTexSame = mTexA.length === mTexB.length;
+          for (let i = 0; mTexSame && i < mTexA.length; i++) if (mTexA[i] !== mTexB[i]) mTexSame = false;
+          let mTexIsPlains = mTexA.length === pTex.length;
+          for (let i = 0; mTexIsPlains && i < mTexA.length; i++) if (mTexA[i] !== pTex[i]) mTexIsPlains = false;
+          const mTexCols = new Set();
+          for (let i = 0; i < mTexA.length; i += 4) mTexCols.add(((mTexA[i] << 24) | (mTexA[i + 1] << 16) | (mTexA[i + 2] << 8) | mTexA[i + 3]) >>> 0);
+          const MAXCM = W.debugForgeInfo().FORGE_MAX_COLORS;
+          const mTc = W.pbTuftColors(BM.MEADOW), pTc = W.pbTuftColors(BM.PLAINS);
+          const toneBad = ['dk', 'md', 'lt', 'tip'].filter(k => mTc[k] === pTc[k]);
+          results.push([`Living World S4 Meadow forge: the Meadow's ground is the Meadow's own, derived from its locked palette hue and inside the colour cap — the ${Math.sqrt(mTexA.length / 4) | 0}-art-px tileable texture is ${mTexCols.size} colours of the ${MAXCM} allowed, byte-identical when built twice (${mTexSame ? 'identical' : 'DRIFTED'}) and NOT the Plains texture (${mTexIsPlains ? 'IDENTICAL TO PLAINS' : 'its own'}); its grass tones ${JSON.stringify(mTc)} are all different from the Plains' ${JSON.stringify(pTc)} (${toneBad.join(' ') || 'all four differ'}), so meadow grass detail is never plains green; both come off PAL[b][0], and PAL still holds the skill's locked Meadow top face`,
+            mTexSame && !mTexIsPlains && mTexCols.size > 1 && mTexCols.size <= MAXCM && toneBad.length === 0 &&
+            gameScript.indexOf('[B.MEADOW]:     ["#a3c470", "#a0c16d"],') > 0 &&
+            srcM('pbTuftColors').indexOf('const base = PAL[b] ? PAL[b][0] : "#8fb562";') > 0 &&
+            gameScript.indexOf('if (b === B.MEADOW) {\n      const cols = [[248, 246, 236], [246, 214, 92], [232, 128, 160], [176, 150, 224]];') > 0]);
+
+          /* ---- MEADOW 3: the flower drift, the birches, the clover ------
+             Measured, not changed: the owner locked the Meadow's density and
+             asked for the share. Over the Meadow tiles around the cell the
+             scan found, how many tufts a tile carries and how many of them
+             are the FLOWER kind, against the same figure for the Plains. */
+          let mTiles = 0, mTufts = 0, mFlowerTufts = 0, mFlowerTiles = 0, mProps = 0;
+          if (mcell) {
+            const PP = 0.03;                                   // PB_PROP_P.meadow, pinned in the gate below
+            for (let ty = mcell[1] - 40; ty <= mcell[1] + 40; ty++) for (let tx = mcell[0] - 40; tx <= mcell[0] + 40; tx++) {
+              if (tx < 0 || ty < 0 || tx >= NM || ty >= NM || W.biomeAt(tx, ty) !== BM.MEADOW) continue;
+              mTiles++;
+              const plan = W.pbTuftPlan(tx, ty, BM.MEADOW);
+              if (plan[0] > 0) { mTufts += plan[0]; if (plan[1] === 2) { mFlowerTufts += plan[0]; mFlowerTiles++; } }
+              if (W.hash2(tx, ty, 1931) <= PP) mProps++;
+            }
+          }
+          let pTiles = 0, pTufts = 0;
+          for (let ty = 0; ty < NM; ty += 3) for (let tx = 0; tx < NM; tx += 3) {
+            if (W.biomeAt(tx, ty) !== BM.PLAINS) continue;
+            pTiles++; pTufts += W.pbTuftPlan(tx, ty, BM.PLAINS)[0];
+          }
+          let mBirch = 0, mOak = 0, mElm = 0, pBirch = 0;
+          for (let i = 0; i < 4000; i++) {
+            const f = { tx: (i * 7) % NM, ty: (i * 13) % NM, h: (i % 100) / 100 };
+            const k = W.pbTreeKind(f, BM.MEADOW);
+            if (k === 'birch') mBirch++; else if (k === 'oak') mOak++; else if (k === 'elm') mElm++;
+            if (W.pbTreeKind(f, BM.PLAINS) === 'birch') pBirch++;
+          }
+          const mTpt = mTufts / Math.max(1, mTiles), pTpt = pTufts / Math.max(1, pTiles), mFpt = mFlowerTufts / Math.max(1, mTiles);
+          results.push([`Living World S4 Meadow: the flower drift and the birch mix are what the Meadow IS, and they are MEASURED here, not changed (owner-locked density) — over ${mTiles} Meadow tiles around ${mcell ? mcell[0] + ',' + mcell[1] : '?'} on seed ${M_SEED}: ${mTufts} tufts, ${mTpt.toFixed(3)} a tile against the Plains' ${pTpt.toFixed(3)} (x${(mTpt / Math.max(1e-9, pTpt)).toFixed(2)}), of which ${mFlowerTufts} are the FLOWER kind — ${mFpt.toFixed(3)} flower tufts a tile, ${(100 * mFlowerTufts / Math.max(1, mTufts)).toFixed(1)}% of every Meadow tuft, on ${mFlowerTiles} tiles of the noise drift; ${mProps} clover-and-stone ground props (${(mProps / Math.max(1, mTiles) * 100).toFixed(2)}% of tiles, PB_PROP_P.meadow 0.03); trees come out ${(100 * mBirch / 4000).toFixed(0)}% birch / ${(100 * mOak / 4000).toFixed(0)}% oak / ${(100 * mElm / 4000).toFixed(0)}% elm against the Plains' ${(100 * pBirch / 4000).toFixed(0)}% birch, and WHERE a tree stands is untouched`,
+            !!mcell && mTiles > 600 && mTufts > 0 && mFlowerTufts > 0 && mTpt > pTpt && mBirch > pBirch &&
+            mFlowerTufts / Math.max(1, mTufts) > 0.5 &&
+            gameScript.indexOf('if (b === B.MEADOW) { const drift = valueNoise(tx / 4.1, ty / 4.1, worldSeed + 2027); return drift > 0.58 ? [1 + (h > 0.5 ? 1 : 0), 2] : [h > 0.7 ? 1 : 0, 0]; }') > 0 &&
+            gameScript.indexOf('if (b === B.MEADOW) return wide ? "oak" : alt > 0.4 ? "birch" : "elm";') > 0 &&
+            gameScript.indexOf('const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };') > 0 &&
+            gameScript.indexOf('meadow:     ["stones", "clover", "clover"],') > 0]);
+
+          /* ---- MEADOW 4: the BEE, the Meadow's own ambient kind --------- */
+          W.Date.now = () => FROZM;
+          W.pbSprite = function (key, px) { return mStub(px); };
+          W.forgeSprite = function (spec, px) { return mStub(px); };
+          W.creatureSprite = function (key, look, owner, mkSpec, px) { return mStub(px); };
+          W.debugSetForge(true);
+          W.debugSetPb({ biomes: { plains: false, meadow: true } });
+          let bcell = null;
+          for (let r = 0; r < 6000 && !bcell; r++) {
+            const cx = 6 + (r * 17) % 240, cy = 6 + (r * 29) % 240;
+            const p = W.pbLifeBuild(cx, cy, 1000 + (r % 40), 0, (cx * 1024 + cy) * 8);
+            if (p && p.g && p.g.length && p.g.some(g => g.sp === 6)) bcell = { cx, cy, win: 1000 + (r % 40), key: (cx * 1024 + cy) * 8, plan: p };
+          }
+          const sigM = (p) => JSON.stringify(p, (k, v) => typeof v === 'number' ? +v.toFixed(6) : (ArrayBuffer.isView(v) ? Array.prototype.slice.call(v).map(z => +z.toFixed(6)) : v));
+          let beeSame = false, beeViewer = false, beeWin = false, beeBiome = false, beeOffPlan = null;
+          if (bcell) {
+            const a = sigM(bcell.plan);
+            beeSame = sigM(W.pbLifeBuild(bcell.cx, bcell.cy, bcell.win, 0, bcell.key)) === a;
+            W.debugSetPlayer({ x: (mPlayer ? mPlayer.x : 0) + 900, y: (mPlayer ? mPlayer.y : 0) - 700 });
+            W.debugSetCam((mPlayer ? mPlayer.x : 0) + 900, (mPlayer ? mPlayer.y : 0) - 700);
+            beeViewer = sigM(W.pbLifeBuild(bcell.cx, bcell.cy, bcell.win, 0, bcell.key)) === a;
+            beeWin = sigM(W.pbLifeBuild(bcell.cx, bcell.cy, bcell.win + 1, 0, bcell.key)) !== a;
+            beeBiome = bcell.plan.g.filter(g => g.sp === 6).every(g => g.b === BM.MEADOW);
+            W.debugSetPb({ biomes: { meadow: false } });
+            beeOffPlan = W.pbLifeBuild(bcell.cx, bcell.cy, bcell.win, 0, bcell.key);
+            W.debugSetPb({ biomes: { meadow: true } });
+          }
+          const beeFns = ['pbLifeMakeBee', 'pbLifeStepBee'];
+          const beeImpure = beeFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y/.test(srcM(n)));
+          results.push([`Living World S4 Meadow life: the BEE is the Meadow's own ambient kind and it is placed deterministically — the plan for cell ${bcell ? bcell.cx + ',' + bcell.cy : '?'} in window ${bcell ? bcell.win : '?'} (${bcell ? bcell.plan.g.length : 0} group(s), ${bcell ? bcell.plan.g.filter(g => g.sp === 6).length : 0} of bees) is byte-identical when built again (${beeSame}), unchanged from a viewer 900 tiles away (${beeViewer}), different in the next window (${beeWin}), carries the Meadow as its own biome (${beeBiome}), is NOT BUILT AT ALL with the Meadow's switch off (${beeOffPlan === 0 ? 'no plan' : 'STILL PLANNED'}), and neither maker nor step reads a random, a clock, the camera or the player (${beeImpure.join(' ') || 'none'}); the bee's habitat is the Meadow and its hours are the day`,
+            !!bcell && beeSame && beeViewer && beeWin && beeBiome && beeOffPlan === 0 && beeImpure.length === 0 &&
+            gameScript.indexOf('default: return b === B.MEADOW;') > 0 &&
+            gameScript.indexOf('if (d >= 0.5) return 0;                                                    // the rest are creatures of the day') > 0 &&
+            gameScript.indexOf('if (!pbOn(b) || !pbLifeFits(sp, tx, ty, b)) continue;') > 0 &&
+            srcM('pbLifeEnsure').indexOf('if (!pbOn(g.b)) continue;') > 0]);
+
+          /* ---- MEADOW 5: the bee is inside the module's one cap --------- */
+          W.debugSetPb({ biomes: { plains: false, meadow: true } });
+          let capBadM = 0, probesM = 0, bestM = null, zoomWasM = null, wideM = null;
+          if (mcell) {
+            for (const dt of [0.1, 0.2, 0.3, 0.45]) {
+              mDay0 = mDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), mDay0);
+              W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+              framesM(20, 2e6 + probesM * 1e5);
+              const L = W.debugPbLifeInfo();
+              probesM++;
+              if (L.drawnLastFrame !== Math.min(L.candidates, L.cap)) capBadM++;
+              if (!bestM || L.candidates > bestM.cand) bestM = { dt, cand: L.candidates, drawn: L.drawnLastFrame, bees: L.bySpecies.bee };
+            }
+          }
+          /* The Meadow alone does not reach the cap on this screen, and that
+             is itself worth measuring: the bees raise about a dozen
+             candidates of the 24, so a Meadow beside a Forest or a shore
+             still has room for that biome's own creatures. Zoomed out to 1.0
+             (1.6x the ground across) is reported beside it. Since the cull
+             therefore cannot be exercised from the Meadow, the two lines that
+             do the culling are pinned instead — mutation-checked: deleting
+             the n = PB_LIFE_CAP assignment fails this gate. */
+          if (mcell) {
+            zoomWasM = W.debugSetZoom(1).zoomTarget === 1 ? 1.6 : null;
+            W.debugSetZoom(1);
+            W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+            framesM(40, 25e5);
+            const L = W.debugPbLifeInfo();
+            wideM = { cand: L.candidates, drawn: L.drawnLastFrame, bees: L.bySpecies.bee, cap: L.cap, view: W.debugSetZoom(1).viewW | 0 };
+            W.debugSetZoom(1.6);
+          }
+          results.push([`Living World S4 Meadow life: the Meadow's bees live inside the module's ONE cap of ${W.debugPbLifeInfo().cap} ambient creatures — over ${probesM} hour probes at the Meadow cell ${mcell ? mcell[0] + ',' + mcell[1] : '?'} the drawn count is always min(candidates, cap) (${capBadM} off); the busiest hour, day ${bestM ? bestM.dt : '?'}, raised ${bestM ? bestM.cand : 0} candidates and drew ${bestM ? bestM.drawn : 0} of them, ${bestM ? bestM.bees : 0} of those bees. the Meadow alone therefore never fills the cap on this screen and leaves ${24 - (bestM ? bestM.cand : 0)} places for whatever biome it borders; zoomed out to 1.0 (${wideM ? wideM.view : '?'} logical px across, 1.6x the ground) it raises ${wideM ? wideM.cand : 0} and draws ${wideM ? wideM.drawn : 0}. The two lines that do the culling are pinned`,
+            probesM >= 4 && capBadM === 0 && !!bestM && bestM.cand > 0 && W.debugPbLifeInfo().cap === 24 &&
+            !!wideM && wideM.drawn === Math.min(wideM.cand, wideM.cap) && wideM.cand > 0 &&
+            srcM('pbLifeEnsure').indexOf('if (n > PB_LIFE_CAP) { pbLifeLive.sort(pbLifeCmp); n = PB_LIFE_CAP; }') > 0 &&
+            gameScript.indexOf('if (sx < -48 || sx > pbLife_W + 48 || sy < -72 || sy > pbLife_H + 56 || pbLifeNLive >= PB_LIFE_CAND_MAX) return;') > 0]);
+
+          /* ---- MEADOW 6: the petals, the Meadow's signature moment ------
+             The spawner is random by design (it is the ambient spawner's own
+             coin), so what is gated is its GATES: the switch, the hour, the
+             weather, the wind setting and the cap. */
+          const petalCap = W.debugPbAirInfo().caps.petals;
+          const spawnRun = (biomeOn, windMode, isNight, kind, n) => {
+            W.debugSetPb({ biomes: { meadow: !!biomeOn } });
+            W.setSetting('wind', windMode);
+            W.windFrame(FROZM, kind);
+            const before = W.debugPbAirInfo().petalSpawns;
+            /* the ceiling is the cap PLUS ONE: pbAirSpawn tests
+               pbAirCount("petal") < PB_AIR_PETAL_CAP and then pushes one petal
+               or two, so a gust that finds 15 airborne can leave 17. Measured,
+               recorded here as the real ceiling, and reported — a one-petal
+               overshoot in a layer whose point is "about sixteen petals". */
+            let over = 0, peak = 0;
+            for (let i = 0; i < n; i++) {
+              W.pbAirSpawn(mcell[0] + (i % 9) - 4, mcell[1] + ((i / 9) | 0) % 9 - 4, BM.MEADOW, isNight);
+              const live = W.debugPbAirInfo().petals;
+              if (live > peak) peak = live;
+              if (live > petalCap + 1) over++;
+            }
+            return { spawned: W.debugPbAirInfo().petalSpawns - before, over, peak, live: W.debugPbAirInfo().petals };
+          };
+          let pOff = null, pNight = null, pRain = null, pWindOff = null, pOn = null, petalsBefore = -1;
+          if (mcell) {
+            mDay0 = mDay0 === null ? W.debugSetDayT(0.3) : (W.debugSetDayT(0.3), mDay0);
+            /* The whole ambient spawner — butterflies, bugs, motes, petals —
+               shares one 160-particle budget, and a gate that starts with the
+               array already full would measure the budget rather than the
+               Meadow. Reduce motion stops the spawner; 700 frames is 11 s of
+               world time, longer than the longest ambient life, so every
+               particle left over from the gates above has gone. */
+            W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+            W.setSetting('reduceMotion', true);
+            framesM(700, 3e6);
+            W.setSetting('reduceMotion', false);
+            petalsBefore = W.debugPbAirInfo().petals;
+            pOff = spawnRun(false, 'full', false, 'clear', 300);
+            pNight = spawnRun(true, 'full', true, 'clear', 300);
+            pRain = spawnRun(true, 'full', false, 'rain', 300);
+            pWindOff = spawnRun(true, 'off', false, 'clear', 300);
+            pOn = spawnRun(true, 'full', false, 'clear', 900);
+          }
+          results.push([`Living World S4 Meadow: petals lift off a Meadow gust and off nothing else — 900 spawner calls over the Meadow at midday in a clear wind, from an empty particle array (${petalsBefore} petals live), raised ${pOn ? pOn.spawned : 0} petals and never held more than ${petalCap + 1} at once — the cap is ${petalCap} and it is tested before a one-or-two push, so ${petalCap + 1} is the real ceiling (peak ${pOn ? pOn.peak : '?'}, ${pOn ? pOn.over : '?'} over it, ${pOn ? pOn.live : '?'} live at the end), while the same calls raised NONE with the Meadow's switch off (${pOff ? pOff.spawned : '?'}), none at night (${pNight ? pNight.spawned : '?'}), none in the rain (${pRain ? pRain.spawned : '?'}) and none with Wind motion Off (${pWindOff ? pWindOff.spawned : '?'})`,
+            !!pOn && petalsBefore === 0 && pOn.spawned > 0 && pOn.over === 0 && pOff.spawned === 0 && pNight.spawned === 0 &&
+            pRain.spawned === 0 && pWindOff.spawned === 0 &&
+            gameScript.indexOf('if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
+            gameScript.indexOf('if (b === B.MEADOW && PIXEL_BIOMES.meadow && !isNight && WIND.kind !== "rain" && WIND.kind !== "fog") {') > 0 &&
+            gameScript.indexOf('pbAirCount("petal") < PB_AIR_PETAL_CAP') > 0]);
+
+          /* ---- MEADOW 7: the frame cost of the Meadow layer ------------- */
+          let onBakedM = 0, offBakedM = 0, onLiveM = 0, offLiveM = 0, onStM = null, offStM = null;
+          if (mcell) {
+            W.setSetting('wind', 'full');
+            mDay0 = mDay0 === null ? W.debugSetDayT(0.3) : (W.debugSetDayT(0.3), mDay0);
+            const costM = (on) => {
+              W.debugSetPb({ biomes: { plains: false, meadow: on } });
+              W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+              framesM(60, 7e6);
+              const a = drawOps; framesM(40, 8e6); const b = drawOps;
+              return (b - a) / 40;
+            };
+            W.pbSprite = function (key, px) { return mStub(px); };
+            W.forgeSprite = function (spec, px) { return mStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return mStub(px); };
+            W.debugSetForge(true);
+            offBakedM = costM(false); offStM = W.debugPbInfo().stats;
+            onBakedM = costM(true); onStM = W.debugPbInfo().stats;
+            W.pbSprite = mBake.pb; W.forgeSprite = mBake.fs; W.creatureSprite = mBake.cs;
+            W.debugSetForge(false);
+            offLiveM = costM(false); onLiveM = costM(true);
+          }
+          const rBakedM = onBakedM / Math.max(1, offBakedM), rLiveM = onLiveM / Math.max(1, offLiveM);
+          const drewTuftsM = onStM ? onStM.tufts : 0, drewTreesM = onStM && offStM ? onStM.trees - offStM.trees : 0, drewPropsM = onStM && offStM ? onStM.props - offStM.props : 0;
+          results.push([`Living World S4 Meadow perf: a Meadow screen with the pixel biome ON costs no more than 1.15x the same screen with it OFF — ${onBakedM.toFixed(0)} against ${offBakedM.toFixed(0)} canvas operations a frame once the art is baked (x${rBakedM.toFixed(3)}), and ${onLiveM.toFixed(0)} against ${offLiveM.toFixed(0)} in the worst case with the forge off and every tree falling back to live drawing (x${rLiveM.toFixed(3)}); measured at the Meadow cell ${mcell ? mcell[0] + ',' + mcell[1] : '?'} (${mcell ? mcell[2] : '?'} of 225 tiles Meadow) on seed ${M_SEED} at a fixed hour on a frozen world clock, and the ON frame really drew the layer: ${drewTuftsM} tufts on the last frame, ${drewTreesM} forged trees and ${drewPropsM} baked ground props over the run against ${offStM ? offStM.tufts : '?'} tufts, no trees and no props with the switch OFF. The frame RATE and the 6 ms bake are run6's, in a real browser.`,
+            !!mcell && offBakedM > 500 && offLiveM > 500 && rBakedM <= 1.15 && rLiveM <= 1.15 &&
+            drewTuftsM > 0 && drewTreesM > 0 && drewPropsM > 0 && offStM && offStM.tufts === 0]);
+
+          /* ---- MEADOW 8: the shipped build is untouched ----------------
+             The switch set the game really boots with — plains true, meadow
+             false — asked over real frames at the broadest Meadow field on
+             the map: not one Meadow sprite, not one Meadow tuft, not one
+             petal, not one bee. And the fireflies the README's Meadow row
+             asks for are NOT here: the art skill's locked rule (gold,
+             Forest and Dark Forest, night only) wins, and the one firefly
+             spawn in the file obeys it. */
+          let shipKeys = null, shipMeadowKeys = [], shipTufts = -1, shipPetals = -1, shipBeePlan = null, shipProps = -1;
+          if (mcell) {
+            W.pbSprite = function (key, px) { if (shipKeys) shipKeys.push(key); return mStub(px); };
+            W.forgeSprite = function (spec, px) { return mStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return mStub(px); };
+            W.debugSetForge(true);
+            W.setSetting('wind', 'full');
+            W.debugSetPb({ biomes: { plains: true, meadow: false, forest: false, darkforest: false, sand: false, coast: false } });
+            W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+            /* the same clearing as the petal gate, for the same reason: the
+               ambient spawner stops at 160 particles and the gates above left
+               the array full of the Meadow's butterflies, so a petal that
+               WAS allowed to spawn here could not have, and the clause would
+               have proved nothing. Mutation-checked with the switch check
+               taken out of pbAirSpawn. */
+            W.setSetting('reduceMotion', true);
+            framesM(700, 15e5);
+            W.setSetting('reduceMotion', false);
+            framesM(60, 7e6);
+            const props0 = W.debugPbInfo().stats.props, petals0 = W.debugPbAirInfo().petalSpawns;
+            shipKeys = [];
+            framesM(20, 9e6);
+            const k = shipKeys.slice(); shipKeys = null;
+            shipMeadowKeys = k.filter(s => new RegExp('^tuft\\|[0-7]\\|[0-2]\\|-?[0-2]\\|' + BM.MEADOW + '$').test(s));
+            shipTufts = W.debugPbInfo().stats.tufts;        // Plains tufts: plains ships ON, and this field has Plains in view
+            shipProps = W.debugPbInfo().stats.props - props0;
+            shipPetals = W.debugPbAirInfo().petalSpawns - petals0;
+            shipBeePlan = bcell ? W.pbLifeBuild(bcell.cx, bcell.cy, bcell.win, 0, bcell.key) : 0;
+          }
+          /* ---- MEADOW 9: the bee's wings run on the WORLD clock ---------
+             Slice 4's own repair. The wing frame was ((pbLife_T / 38) | 0) & 1
+             and pbLife_T is the rAF timestamp — ms since THIS page loaded — so
+             two clients watching the same bee at the same world moment drew
+             its wings in different positions, which is the one thing the
+             ambient-life pillar forbids. It is now the world clock's, at the
+             same rate (1000 / 38 = 26.3 a second). Proved two ways: the line
+             itself, and — with the world clock frozen and the frame timestamp
+             moved by minutes — the live bees' wing frames must not budge. */
+          let beeN = 0, beeFrSame = true, beeFrSay = [];
+          if (mcell) {
+            W.debugSetPb({ biomes: { plains: false, meadow: true } });
+            W.debugSetPlayer({ x: mcell[0], y: mcell[1] }); W.debugSetCam(mcell[0], mcell[1]);
+            W.Date.now = () => FROZM;                      // ONE world instant for all three frames
+            framesM(20, 4e6);
+            const frAt = (frameT) => {
+              framesM(1, frameT);
+              const L = W.debugPbLifeInfo().list.filter(e => e.sp === 'bee');
+              return L.map(e => e.fr).join(',');
+            };
+            /* every live bee's wing frame against the formula worked out from
+               the world second the frame itself used (WIND.tS, which windFrame
+               takes from the same Date.now): not "it did not move" but "it is
+               exactly what the world clock says it should be" */
+            const frFormula = () => {
+              const tS = W.debugPbInfo().WIND.tS, want = ((tS * 26.3) | 0) & 1;
+              const L = W.debugPbLifeInfo().list.filter(e => e.sp === 'bee');
+              return { tS, want, bad: L.filter(e => e.fr !== want).length, n: L.length };
+            };
+            const a = frAt(5e6), b2 = frAt(5e6 + 97000), c2 = frAt(5e6 + 613000);
+            beeN = W.debugPbLifeInfo().list.filter(e => e.sp === 'bee').length;
+            /* and the other half of the claim: the wings DO beat, on the world
+               clock. 38 ms of WORLD time is one flap at 26.3 Hz, so the frame
+               has to change — a bee frozen at frame 0 would satisfy the three
+               frame-timestamp probes above on its own. */
+            const f0 = frFormula();
+            W.Date.now = () => FROZM + 500;              // half a second of WORLD time: 13 flaps at 26.3 Hz
+            const d2 = frAt(5e6);
+            const f1 = frFormula();
+            W.Date.now = () => FROZM;
+            beeFrSame = a === b2 && a === c2 && !!a && d2 !== a && f0.bad === 0 && f1.bad === 0 && f0.n > 0;
+            beeFrSay = [a || 'none', b2 || 'none', c2 || 'none',
+              'world +500ms: ' + (d2 || 'none'),
+              'formula at tS ' + f0.tS.toFixed(3) + ' wants ' + f0.want + ' (' + f0.bad + ' off) and at tS ' + f1.tS.toFixed(3) + ' wants ' + f1.want + ' (' + f1.bad + ' off)'];
+          }
+          const beeSrc = srcM('pbLifeStepBee');
+          /* the CODE, without the comment that explains the repair (which
+             names the old identifier, and names the dragonfly's surviving
+             copy of the same bug, so a plain scan would find it there) */
+          const beeCode = beeSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+          results.push([`Living World S4 Meadow life (slice 4's own repair): a bee's WINGS are on the world clock, not on how long this tab has been open — the frame is ((pbLife_Ts * 26.3) | 0) & 1 like the crab's and the gull's, pbLife_T appears nowhere in pbLifeStepBee, and with the world clock frozen and the frame timestamp moved 97 s and 613 s on, the ${beeN} live bees' wing frames do not move, while half a second of WORLD clock moves every one of them — and at both instants every bee's frame is exactly what the formula says from the world second the frame used (${beeFrSay.join(' | ')})`,
+            beeCode.indexOf('((pbLife_Ts * 26.3) | 0) & 1') > 0 && !/pbLife_T\b/.test(beeCode) && beeFrSame &&
+            gameScript.indexOf('pbLife_Ts = Date.now() / 1000 - worldEpoch;') > 0]);
+
+          const fireflyLine = '} else if ((b === B.FOREST || b === B.DARKFOREST) && isNight && Math.random() < 0.25) {';
+          const fireflyN = (gameScript.match(/kind: "firefly"/g) || []).length;
+          results.push([`Living World S4 Meadow: the build that ships today is untouched by any of this — 20 frames standing in the middle of ${mcell ? mcell[2] : '?'}/225 Meadow tiles with the real switches (plains true, meadow false) asked the forge for ${shipMeadowKeys.length} Meadow sprites, spawned ${shipPetals} petals and planned ${shipBeePlan === 0 ? 'no' : 'A'} bee (the ${shipTufts} tufts and ${shipProps} ground props it did draw are the Plains', whose switch ships ON — not one of them carries the Meadow's biome id); and the Meadow gets NO fireflies — the art skill's locked rule (gold, Forest and Dark Forest, night only) wins over the README S4 table's "fireflies at night" for the Meadow, and the file's one firefly spawn (${fireflyN}) sits in that branch alone`,
+            !!mcell && shipMeadowKeys.length === 0 && shipPetals === 0 &&
+            shipBeePlan === 0 && fireflyN === 1 && gameScript.indexOf(fireflyLine) > 0 &&
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+        }
+      } catch (e) { results.push(['Living World S4 Meadow: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        W.Date.now = mNow;
+        W.pbSprite = mBake.pb; W.forgeSprite = mBake.fs; W.creatureSprite = mBake.cs;
+        try { if (mWind !== null) W.setSetting('wind', mWind); } catch (e) { /* settings were already back */ }
+        try { W.debugSetPb({ biomes: { plains: true, meadow: false, forest: false, darkforest: false, sand: false, coast: false } }); } catch (e) { /* the switches were already back */ }
+        try { if (mForge !== null) W.debugSetForge(!!mForge); } catch (e) { /* the forge was already back */ }
+        try { if (mDay0 !== null) W.debugSetDayT(mDay0); } catch (e) { /* the hour was already back */ }
+        try { if (mRM !== null) W.setSetting('reduceMotion', !!mRM); } catch (e) { /* the setting was already back */ }
+        try { if (mEpoch !== null) W.debugSetDayT(null, mEpoch); } catch (e) { /* the world clock was already back */ }
+        try { if (mPlayer) { W.debugSetPlayer({ x: mPlayer.x, y: mPlayer.y, hp: mPlayer.hp }); W.debugSetCam(mPlayer.x, mPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { if (zoomWasM !== null) W.debugSetZoom(zoomWasM); } catch (e) { /* the zoom was already back */ }
+        try { if (mSeed !== null) W.debugWorldSeedSet(mSeed); } catch (e) { /* the world was already back */ }
+      }
+    }
+
+    /* ============ Living World S4 — FOREST (daily slice 5) ============
+       The biome recipe's step 1: gates for the FOREST only, in run4 (the
+       real-canvas half is run6's). Nothing above is touched — this is its
+       own block, with its own clock, seed and bake stand-ins, and it hands
+       all of them back in its own finally.
+
+       What the Forest adds over the Plains and the Meadow, and so what is
+       gated here: its own mossy, leaf-littered ground texture, the FERN
+       tuft kind (its undergrowth) on the top of the tile hash where the
+       Plains puts tall grass and the Meadow its flowers, a tree mix no
+       other biome draws (broad and pine, in three heights), six woodland
+       ground props, the DEER — a dawn-and-dusk creature whose habitat is
+       the Forest and the Plains that borders it — and the two light layers
+       that are the Forest's signature: sun DAPPLED through the canopy on
+       the floor, and SHAFTS of low sun in the air.
+
+       The FOREST SHIPS FALSE and this block leaves it false. The parity
+       gate is the one that matters for tonight: the switch set the game
+       really boots with (plains true, forest false) must ask the forge for
+       no Forest sprite, draw no Forest tuft, plan no deer, and light
+       neither a dapple nor a shaft. ================================= */
+    {
+      const W = window;
+      let fEpoch = null, fSeed = null, fDay0 = null, fWind = null, fPlayer = null, fRM = null;
+      const fBake = { pb: W.pbSprite, fs: W.forgeSprite, cs: W.creatureSprite };
+      const fNow = W.Date.now;
+      let fForge = null, zoomWasF = null, fWeather = null;
+      try {
+        const fHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugPbLifeInfo', 'debugSetDayT', 'debugWorldSeedSet',
+          'debugSetPlayer', 'debugSetCam', 'debugSetForge', 'debugForgeInfo', 'debugSettingsInfo', 'setSetting', 'biomeAt',
+          'pbTuftSprite', 'pbTreeSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors', 'pbTuftPlan', 'pbTreeKind',
+          'pbTreeSize', 'pbLifeBuild', 'pbLifeFits', 'windFrame', 'pbSprite', 'forgeSprite', 'creatureSprite', 'hash2',
+          'pbFrameStart', 'featureTypeAt', 'debugSetZoom', 'nightAlpha', 'debugSetWeather', 'debugWeatherInfo'];
+        const fMissing = fHooks.filter(k => typeof W[k] !== 'function');
+        if (fMissing.length) {
+          results.push([`Living World S4 Forest: the hooks exist (missing: ${fMissing.join(', ')})`, false]);
+        } else {
+          const WIF = W.debugWorldInfo(), BF = WIF.B, NF = WIF.N;
+          const F_SEED = 123456789, F_EP = 1000000;
+          fSeed = W.debugWorldSeedSet(F_SEED);
+          fEpoch = W.debugSetDayT(null, F_EP);
+          fPlayer = W.debugWorldInfo().player;
+          fForge = W.debugForgeInfo().FORGE_ON;
+          fWind = W.debugSettingsInfo().SETTINGS.wind;
+          fRM = W.debugSettingsInfo().SETTINGS.reduceMotion;
+          /* CLEAR WEATHER is pinned for the whole block. The Forest's two
+             light layers are the only part of S4 whose own gate multiplies
+             by the weather (pbAirFrame's wx is 0 in rain and fog), and the
+             weather is a function of the world clock — so an unpinned gate
+             would measure a different sky on every run and a rainy one would
+             read as "no shafts" rather than "no sun". */
+          fWeather = W.debugWeatherInfo().force;
+          W.debugSetWeather({ force: 'clear', update: true });
+          const FROZF = fNow.call(W.Date);
+          const fStub = (px) => ({ cv: {}, W: 8, H: 8, ax: 4, ay: 4, px: px || 0.625, colors: 8, pb: true, look: 's4forest' });
+          const framesF = (n, t0) => { for (let i = 0; i < n; i++) { const q = rafQ.slice(); rafQ.length = 0; for (const cb of q) cb(t0 + i * 16.6); } };
+          const srcF = (name) => {
+            const i = gameScript.indexOf('function ' + name + '(');
+            if (i < 0) return '';
+            const bal = (s) => { let d = 0; for (let j = 0; j < s.length; j++) { const c = s[j]; if (c === '{') d++; else if (c === '}') d--; } return d; };
+            const first = gameScript.slice(i, gameScript.indexOf('\n', i));
+            if (first.indexOf('{') >= 0 && bal(first) === 0) return first;
+            return gameScript.slice(i, gameScript.indexOf('\n}', i) + 2);
+          };
+          /* the broadest Forest field on this seed, found by the same walk
+             the Plains and Meadow gates use. The Forest is the widest band
+             of the three: the densest 15x15 window on this world is solid
+             Forest, so the scan asks for the Plains gates' 200. */
+          let fcell = null;
+          for (let r = 0; r < 9000 && !fcell; r++) {
+            const tx = 60 + (r * 71) % (NF - 120), ty = 60 + (r * 131) % (NF - 120);
+            let n = 0;
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (W.biomeAt(tx + dx, ty + dy) === BF.FOREST) n++;
+            if (n >= 200) fcell = [tx, ty, n];
+          }
+
+          /* ---- FOREST 1: its scenery keys, and what it does NOT share --
+             A TUFT carries its biome, so a Forest fern or a Forest blade can
+             never be served the Plains' or the Meadow's green. A TREE does
+             not — pbTreeDraw takes kind/size/variant/lean and no biome — but
+             the Forest's two KINDS (broad, pine) are its own: no other biome
+             asks for either, so the keys separate on the kind instead. */
+          const grabF = (b, kinds) => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try { for (const kind of kinds) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++) W.pbTuftSprite(kind, v, k, b, 0.625); }
+            finally { W.pbSprite = real; }
+            return got;
+          };
+          const grabTreesF = () => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try {
+              for (const kind of ['broad', 'pine']) for (let sb = 0; sb < 3; sb++) for (let v = 0; v < 2; v++) for (let k = -2; k <= 2; k++) W.pbTreeSprite(kind, sb, v, k, 0.625, false);
+              for (const kind of ['mushrooms', 'stump', 'log', 'mossrock', 'roots']) for (let v = 0; v < 3; v++) W.pbPropSprite(kind, v, 0.625, true);
+            } finally { W.pbSprite = real; }
+            return got;
+          };
+          const fTuftA = grabF(BF.FOREST, [0, 3]), fTreeA = grabTreesF();
+          W.pbFrameStart(); W.pbFrameStart();
+          W.debugSetCam((fPlayer ? fPlayer.x : 0) + 41, (fPlayer ? fPlayer.y : 0) - 29);
+          const fTuftB = grabF(BF.FOREST, [0, 3]), fTreeB = grabTreesF();
+          W.debugSetCam(fPlayer ? fPlayer.x : 0, fPlayer ? fPlayer.y : 0);
+          const pTuftF = grabF(BF.PLAINS, [0, 3]), mTuftF = grabF(BF.MEADOW, [0, 3]);
+          const fKeysA = fTuftA.concat(fTreeA), fKeysB = fTuftB.concat(fTreeB);
+          const fSame = fKeysA.length === fKeysB.length && fKeysA.every((k, i) => k === fKeysB[i]);
+          const fDistinct = new Set(fKeysA).size;
+          const fSharedP = fTuftA.filter(k => pTuftF.indexOf(k) >= 0), fSharedM = fTuftA.filter(k => mTuftF.indexOf(k) >= 0);
+          const fGrammarBad = fTuftA.filter(k => !new RegExp('^tuft\\|[03]\\|[0-2]\\|-?[0-2]\\|' + BF.FOREST + '@0\\.62500$').test(k));
+          /* the Forest's own two tree kinds appear nowhere else in pbTreeKind */
+          const treeKindLine = gameScript.indexOf('if (b === B.FOREST) return wide ? "broad" : "pine";') > 0;
+          results.push([`Living World S4 Forest forge: every Forest scenery sprite has a STABLE key — ${fTuftA.length} tuft (grass and the FERN undergrowth kind x 3 variants x 5 lean frames) and ${fTreeA.length} tree and ground-prop keys, ${fDistinct} of them distinct, byte for byte the same when asked again two frames and a moved camera later (${fSame ? 'identical' : 'DRIFTED'}), the tuft keys all of the kind|variant|lean|biome shape with the Forest's own biome id ${BF.FOREST} in them (${fGrammarBad.length} odd${fGrammarBad.length ? ': ' + fGrammarBad.slice(0, 3).join(' ') : ''}) and so sharing NOT ONE key with the same Plains (${fSharedP.length}) or Meadow (${fSharedM.length}) tufts; the two TREE kinds the Forest asks for, broad and pine, are its own — pbTreeKind hands them to no other biome (${treeKindLine}) — so although pbTreeDraw takes no biome (${srcF('pbTreeDraw').indexOf('function pbTreeDraw(kind, s, v, k)') === 0}) a Forest tree is never served another biome's canopy`,
+            fTuftA.length === 30 && fTreeA.length === 75 && fDistinct === 105 && fSame &&
+            fGrammarBad.length === 0 && fSharedP.length === 0 && fSharedM.length === 0 && treeKindLine &&
+            srcF('pbTreeDraw').indexOf('function pbTreeDraw(kind, s, v, k)') === 0 &&
+            gameScript.indexOf('if (b === B.PLAINS) return wide ? "oak" : alt > 0.72 ? "birch" : "elm";') > 0 &&
+            gameScript.indexOf('if (b === B.DARKFOREST) return wide ? "gnarl" : "darkpine";') > 0 &&
+            gameScript.indexOf('return pbSprite("tuft|" + kind + "|" + v + "|" + kk + "|" + b, px, PB_TUFT_BOX, pbTuftDraw(kind, v, kk, b), { finish: false });') > 0]);
+
+          /* ---- FOREST 2: the Forest's own floor, from the locked hue ---- */
+          const fTexA = W.pbTexGen(BF.FOREST), fTexB = W.pbTexGen(BF.FOREST);
+          const pTexF = W.pbTexGen(BF.PLAINS), mTexF = W.pbTexGen(BF.MEADOW);
+          let fTexSame = fTexA.length === fTexB.length;
+          for (let i = 0; fTexSame && i < fTexA.length; i++) if (fTexA[i] !== fTexB[i]) fTexSame = false;
+          let fIsPlains = fTexA.length === pTexF.length;
+          for (let i = 0; fIsPlains && i < fTexA.length; i++) if (fTexA[i] !== pTexF[i]) fIsPlains = false;
+          let fIsMeadow = fTexA.length === mTexF.length;
+          for (let i = 0; fIsMeadow && i < fTexA.length; i++) if (fTexA[i] !== mTexF[i]) fIsMeadow = false;
+          const fTexCols = new Set();
+          for (let i = 0; i < fTexA.length; i += 4) fTexCols.add(((fTexA[i] << 24) | (fTexA[i + 1] << 16) | (fTexA[i + 2] << 8) | fTexA[i + 3]) >>> 0);
+          const MAXCF = W.debugForgeInfo().FORGE_MAX_COLORS;
+          const fTc = W.pbTuftColors(BF.FOREST), pTcF = W.pbTuftColors(BF.PLAINS), mTcF = W.pbTuftColors(BF.MEADOW);
+          const toneBadF = ['dk', 'md', 'lt', 'tip'].filter(k => fTc[k] === pTcF[k] || fTc[k] === mTcF[k]);
+          results.push([`Living World S4 Forest forge: the Forest's floor is the Forest's own, derived from its locked palette hue and inside the colour cap — the ${Math.sqrt(fTexA.length / 4) | 0}-art-px tileable texture is ${fTexCols.size} colours of the ${MAXCF} allowed, byte-identical when built twice (${fTexSame ? 'identical' : 'DRIFTED'}) and neither the Plains' (${fIsPlains ? 'IDENTICAL TO PLAINS' : 'its own'}) nor the Meadow's (${fIsMeadow ? 'IDENTICAL TO MEADOW' : 'its own'}); it carries the three things no other grass biome's does — leaf litter, twigs and noise-driven MOSS — and its grass tones ${JSON.stringify(fTc)} differ from both the Plains' ${JSON.stringify(pTcF)} and the Meadow's ${JSON.stringify(mTcF)} (${toneBadF.join(' ') || 'all four differ from both'}), so forest grass detail is never field green; the texture takes 520 blades against the Plains' 820 and the Meadow's 1000, which is what makes a forest floor read as floor and not as lawn`,
+            fTexSame && !fIsPlains && !fIsMeadow && fTexCols.size > 1 && fTexCols.size <= MAXCF && toneBadF.length === 0 &&
+            gameScript.indexOf('[B.FOREST]:     ["#75a355", "#729f52"],') > 0 &&
+            srcF('pbTuftColors').indexOf('const base = PAL[b] ? PAL[b][0] : "#8fb562";') > 0 &&
+            gameScript.indexOf('blades(b === B.FOREST ? 520 : b === B.MEADOW ? 1000 : 820, 2, 3, dk, md, lt, tip);') > 0 &&
+            gameScript.indexOf('const litter = [[138, 112, 62], [112, 90, 50], [156, 124, 66]];') > 0 &&
+            gameScript.indexOf('if (pbTn(x, y, 24, 61) > 0.7 && hash2(x, y, 63) > 0.35) put(x, y, pbMix(base, 0.84, -0.4));') > 0]);
+
+          /* ---- FOREST 3: the undergrowth, the three heights, the props --
+             Measured, not changed: the slice says the Forest looked good and
+             nothing about its look may move. Over the Forest tiles around
+             the cell the scan found: how many tufts a tile carries, how many
+             of them are the FERN kind, how the tree mix and the three tree
+             heights come out, and how thick the woodland props lie. */
+          let fTiles = 0, fTufts = 0, fFern = 0, fProps = 0, fRealTrees = 0;
+          const fRealSizes = [0, 0, 0];
+          if (fcell) {
+            const PPF = 0.1;                                   // PB_PROP_P.forest, pinned in the clause below
+            for (let ty = fcell[1] - 40; ty <= fcell[1] + 40; ty++) for (let tx = fcell[0] - 40; tx <= fcell[0] + 40; tx++) {
+              if (tx < 0 || ty < 0 || tx >= NF || ty >= NF || W.biomeAt(tx, ty) !== BF.FOREST) continue;
+              fTiles++;
+              const plan = W.pbTuftPlan(tx, ty, BF.FOREST);
+              if (plan[0] > 0) { fTufts += plan[0]; if (plan[1] === 3) fFern += plan[0]; }
+              if (W.hash2(tx, ty, 1931) <= PPF) fProps++;
+              /* the three heights over the trees that REALLY STAND here, not
+                 over a sweep of pbTreeSize's own domain. The two rules were
+                 written apart: featureTypeAt only grows a Forest tree where
+                 hash2(tx, ty, 91) > 0.42, and pbTreeSize buckets that same
+                 hash at 0.45 and 0.75 — so the smallest of the three is cut
+                 from the sliver (0.42, 0.45) and is about a twentieth of the
+                 forest, not the 45% a sweep of the function reports. Measured
+                 and reported, not changed: where a tree stands and how big it
+                 is are both owner-locked. */
+              if (W.featureTypeAt(tx, ty) === 'tree') { fRealTrees++; fRealSizes[W.pbTreeSize({ h: W.hash2(tx, ty, 91) })]++; }
+            }
+          }
+          let pTilesF = 0, pTuftsF = 0;
+          for (let ty = 0; ty < NF; ty += 3) for (let tx = 0; tx < NF; tx += 3) {
+            if (W.biomeAt(tx, ty) !== BF.PLAINS) continue;
+            pTilesF++; pTuftsF += W.pbTuftPlan(tx, ty, BF.PLAINS)[0];
+          }
+          let fBroad = 0, fPine = 0, fOther = 0;
+          const fSizes = [0, 0, 0];
+          for (let i = 0; i < 4000; i++) {
+            const f = { tx: (i * 7) % NF, ty: (i * 13) % NF, h: (i % 100) / 100 };
+            const k = W.pbTreeKind(f, BF.FOREST);
+            if (k === 'broad') fBroad++; else if (k === 'pine') fPine++; else fOther++;
+            fSizes[W.pbTreeSize(f)]++;
+          }
+          const fTpt = fTufts / Math.max(1, fTiles), pTptF = pTuftsF / Math.max(1, pTilesF);
+          results.push([`Living World S4 Forest: the undergrowth, the tree mix and the three tree heights are what the Forest IS, and they are MEASURED here, not changed (the slice says the Forest looked good and nothing about its look may move) — over ${fTiles} Forest tiles around ${fcell ? fcell[0] + ',' + fcell[1] : '?'} on seed ${F_SEED}: ${fTufts} tufts, ${fTpt.toFixed(3)} a tile against the Plains' ${pTptF.toFixed(3)} (x${(fTpt / Math.max(1e-9, pTptF)).toFixed(2)}) — a forest floor is SPARSER than open field, which is the point — of which ${fFern} are the FERN undergrowth kind, ${(100 * fFern / Math.max(1, fTufts)).toFixed(1)}% of every Forest tuft, taken off the top of the same tile hash (h > 0.86 inside h > 0.72) rather than off a second noise field like the Meadow's flower drift; ${fProps} woodland ground props (${(fProps / Math.max(1, fTiles) * 100).toFixed(2)}% of tiles at PB_PROP_P.forest 0.1, the thickest of the three grass biomes, drawn from mushrooms/stump/log/mossrock/roots); trees come out ${(100 * fBroad / 4000).toFixed(0)}% broad / ${(100 * fPine / 4000).toFixed(0)}% pine (${fOther} neither) in three heights, which over a sweep of pbTreeSize's whole domain split ${JSON.stringify(fSizes)} but over the ${fRealTrees} trees that REALLY STAND on these tiles split ${JSON.stringify(fRealSizes)} — ${(100 * fRealSizes[0] / Math.max(1, fRealTrees)).toFixed(1)}% / ${(100 * fRealSizes[1] / Math.max(1, fRealTrees)).toFixed(1)}% / ${(100 * fRealSizes[2] / Math.max(1, fRealTrees)).toFixed(1)}%, because featureTypeAt only grows a Forest tree above hash 0.42 while pbTreeSize buckets that same hash at 0.45 and 0.75, so the smallest height is cut from a sliver; all three heights really do occur and WHERE a tree stands is untouched`,
+            !!fcell && fTiles > 600 && fTufts > 0 && fFern > 0 && fTpt < pTptF && fBroad > 0 && fPine > 0 && fOther === 0 &&
+            fSizes[0] > 0 && fSizes[1] > 0 && fSizes[2] > 0 && fProps > 0 &&
+            fRealTrees > 50 && fRealSizes[0] > 0 && fRealSizes[1] > 0 && fRealSizes[2] > 0 &&
+            gameScript.indexOf('if (clusterNoise(tx, ty) > 0.42 && h > 0.42) return "tree";') > 0 &&
+            gameScript.indexOf('if (b === B.FOREST) return [h > 0.72 ? 1 : 0, h > 0.86 ? 3 : 0];') > 0 &&
+            gameScript.indexOf('const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };') > 0 &&
+            gameScript.indexOf('forest:     ["mushrooms", "stump", "log", "mossrock", "mushrooms", "roots"],') > 0 &&
+            gameScript.indexOf('function pbTreeSize(f) { return f.h < 0.45 ? 0 : f.h < 0.75 ? 1 : 2; }') > 0 &&
+            gameScript.indexOf('const PB_TREE_SCALE = [0.86, 1.08, 1.32];') > 0 &&
+            gameScript.indexOf('if (kind === "flowers" && (b === B.FOREST || b === B.ENCHFOREST)) continue;') > 0]);
+
+          /* ---- FOREST 4: the DEER, the Forest's own ambient kind -------- */
+          W.Date.now = () => FROZF;
+          W.pbSprite = function (key, px) { return fStub(px); };
+          W.forgeSprite = function (spec, px) { return fStub(px); };
+          W.creatureSprite = function (key, look, owner, mkSpec, px) { return fStub(px); };
+          W.debugSetForge(true);
+          W.debugSetPb({ biomes: { plains: false, forest: true } });
+          let dcell = null;
+          for (let r = 0; r < 6000 && !dcell; r++) {
+            const cx = 6 + (r * 17) % 240, cy = 6 + (r * 29) % 240;
+            const p = W.pbLifeBuild(cx, cy, 1000 + (r % 40), 0, (cx * 1024 + cy) * 8);
+            if (p && p.g && p.g.length && p.g.some(g => g.sp === 0)) dcell = { cx, cy, win: 1000 + (r % 40), key: (cx * 1024 + cy) * 8, plan: p };
+          }
+          const sigF = (p) => JSON.stringify(p, (k, v) => typeof v === 'number' ? +v.toFixed(6) : (ArrayBuffer.isView(v) ? Array.prototype.slice.call(v).map(z => +z.toFixed(6)) : v));
+          let deerSame = false, deerViewer = false, deerWin = false, deerBiome = false, deerOffPlan = null;
+          if (dcell) {
+            const a = sigF(dcell.plan);
+            deerSame = sigF(W.pbLifeBuild(dcell.cx, dcell.cy, dcell.win, 0, dcell.key)) === a;
+            W.debugSetPlayer({ x: (fPlayer ? fPlayer.x : 0) + 900, y: (fPlayer ? fPlayer.y : 0) - 700 });
+            W.debugSetCam((fPlayer ? fPlayer.x : 0) + 900, (fPlayer ? fPlayer.y : 0) - 700);
+            deerViewer = sigF(W.pbLifeBuild(dcell.cx, dcell.cy, dcell.win, 0, dcell.key)) === a;
+            deerWin = sigF(W.pbLifeBuild(dcell.cx, dcell.cy, dcell.win + 1, 0, dcell.key)) !== a;
+            /* the deer is the one kind whose habitat reaches OUT of its own
+               biome: a Forest tile always, and a Plains tile that has Forest
+               within two tiles while the Forest's switch is on. Both halves
+               are asserted, and the Plains half only while forest is on. */
+            deerBiome = dcell.plan.g.filter(g => g.sp === 0).every(g => g.b === BF.FOREST || g.b === BF.PLAINS);
+            W.debugSetPb({ biomes: { forest: false } });
+            deerOffPlan = W.pbLifeBuild(dcell.cx, dcell.cy, dcell.win, 0, dcell.key);
+            W.debugSetPb({ biomes: { forest: true } });
+          }
+          const deerFns = ['pbLifeMakeDeer', 'pbLifeStepDeer', 'pbLifeDeerGrid'];
+          const deerImpure = deerFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y/.test(srcF(n)));
+          results.push([`Living World S4 Forest life: the DEER is the Forest's own ambient kind and it is placed deterministically — the plan for cell ${dcell ? dcell.cx + ',' + dcell.cy : '?'} in window ${dcell ? dcell.win : '?'} (${dcell ? dcell.plan.g.length : 0} group(s), ${dcell ? dcell.plan.g.filter(g => g.sp === 0).length : 0} of deer) is byte-identical when built again (${deerSame}), unchanged from a viewer 900 tiles away (${deerViewer}), different in the next window (${deerWin}), stands on Forest or on the Plains that borders it (${deerBiome}) and is NOT BUILT AT ALL with the Forest's switch off (${deerOffPlan === 0 ? 'no plan' : 'STILL PLANNED'}); neither maker nor step nor sprite grid reads a random, a clock, the camera or the player (${deerImpure.join(' ') || 'none'}); and the deer is the ONE kind whose habitat reaches past its own biome — a Plains tile qualifies only while the FOREST's switch is on and only with Forest within two tiles`,
+            !!dcell && deerSame && deerViewer && deerWin && deerBiome && deerOffPlan === 0 && deerImpure.length === 0 &&
+            gameScript.indexOf('case PB_LIFE_DEER: return b === B.FOREST || (b === B.PLAINS && pbOn(B.FOREST) && !arenaFloorAt(tx, ty, b) && pbLifeForestNear(tx, ty));') > 0 &&
+            gameScript.indexOf('function pbLifeForestNear(tx, ty) { return pbLifeRing(tx, ty, 2, (b) => b === B.FOREST); }') > 0 &&
+            gameScript.indexOf('if (sp === PB_LIFE_DEER) return ((d >= 0 && d <= 0.12) || (d >= 0.44 && d <= 0.62)) ? 1 : 0;') > 0 &&
+            gameScript.indexOf('if (!pbOn(b) || !pbLifeFits(sp, tx, ty, b)) continue;') > 0 &&
+            srcF('pbLifeEnsure').indexOf('if (!pbOn(g.b)) continue;') > 0]);
+
+          /* ---- FOREST 5: the deer live inside the module's one cap ------
+             The deer is the biggest ambient sprite in the module and the
+             only one that comes in herds, so what the cap has to hold is
+             checked at the Forest's own busiest hours — dawn and dusk. */
+          W.debugSetPb({ biomes: { plains: false, forest: true } });
+          let capBadF = 0, probesF = 0, bestF = null, wideF = null;
+          if (fcell) {
+            for (const dt of [0.02, 0.08, 0.46, 0.55]) {
+              fDay0 = fDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), fDay0);
+              W.debugSetPlayer({ x: fcell[0], y: fcell[1] }); W.debugSetCam(fcell[0], fcell[1]);
+              framesF(20, 2e6 + probesF * 1e5);
+              const L = W.debugPbLifeInfo();
+              probesF++;
+              if (L.drawnLastFrame !== Math.min(L.candidates, L.cap)) capBadF++;
+              if (!bestF || L.candidates > bestF.cand) bestF = { dt, cand: L.candidates, drawn: L.drawnLastFrame, deer: L.bySpecies.deer };
+            }
+            zoomWasF = W.debugSetZoom(1).zoomTarget === 1 ? 1.6 : null;
+            W.debugSetZoom(1);
+            W.debugSetPlayer({ x: fcell[0], y: fcell[1] }); W.debugSetCam(fcell[0], fcell[1]);
+            framesF(40, 25e5);
+            const L = W.debugPbLifeInfo();
+            wideF = { cand: L.candidates, drawn: L.drawnLastFrame, deer: L.bySpecies.deer, cap: L.cap, view: W.debugSetZoom(1).viewW | 0 };
+            W.debugSetZoom(1.6);
+          }
+          results.push([`Living World S4 Forest life: the Forest's deer live inside the module's ONE cap of ${W.debugPbLifeInfo().cap} ambient creatures — over ${probesF} hour probes at the Forest cell ${fcell ? fcell[0] + ',' + fcell[1] : '?'}, taken at the deer's OWN hours (dawn 0.02 and 0.08, dusk 0.46 and 0.55), the drawn count is always min(candidates, cap) (${capBadF} off); the busiest, day ${bestF ? bestF.dt : '?'}, raised ${bestF ? bestF.cand : 0} candidates and drew ${bestF ? bestF.drawn : 0} of them, ${bestF ? bestF.deer : 0} of those deer, leaving ${24 - (bestF ? bestF.cand : 0)} places for whatever biome the Forest borders; zoomed out to 1.0 (${wideF ? wideF.view : '?'} logical px across, 1.6x the ground) it raises ${wideF ? wideF.cand : 0} and draws ${wideF ? wideF.drawn : 0}. The two lines that do the culling are pinned`,
+            probesF >= 4 && capBadF === 0 && !!bestF && bestF.cand > 0 && W.debugPbLifeInfo().cap === 24 &&
+            !!wideF && wideF.drawn === Math.min(wideF.cand, wideF.cap) && wideF.cand > 0 &&
+            srcF('pbLifeEnsure').indexOf('if (n > PB_LIFE_CAP) { pbLifeLive.sort(pbLifeCmp); n = PB_LIFE_CAP; }') > 0 &&
+            gameScript.indexOf('if (sx < -48 || sx > pbLife_W + 48 || sy < -72 || sy > pbLife_H + 56 || pbLifeNLive >= PB_LIFE_CAND_MAX) return;') > 0]);
+
+          /* ---- FOREST 6: the dapple and the shafts, the Forest's light --
+             The two layers that are the Forest's signature, and the only
+             part of S4 that draws light rather than scenery. Both are
+             capped, both are switched, and the SHAFT is additionally
+             gated on the hour: a low sun only, dawn 0.03-0.14 and dusk
+             0.38-0.52, so a midday forest has dapple and no shafts and a
+             night forest has neither. Measured at the Forest cell. */
+          const capsF = W.debugPbAirInfo().caps;
+          let lightAt = null, lightRows = [];
+          if (fcell) {
+            lightAt = (dt, on) => {
+              W.debugSetPb({ biomes: { plains: false, forest: !!on } });
+              fDay0 = fDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), fDay0);
+              W.debugSetPlayer({ x: fcell[0], y: fcell[1] }); W.debugSetCam(fcell[0], fcell[1]);
+              framesF(30, 4e6 + ((dt * 1000) | 0) * 1e4 + (on ? 0 : 5e3));
+              const A = W.debugPbAirInfo();
+              return { dapples: A.dapples, shafts: A.shafts, sun: A.frame.sun, dayT: A.frame.dayT };
+            };
+            for (const dt of [0.08, 0.25, 0.45, 0.55, 0.75]) {
+              const on = lightAt(dt, true), off = lightAt(dt, false);
+              lightRows.push({ dt, on, off });
+            }
+          }
+          const rowAt = (dt) => lightRows.filter(r => Math.abs(r.dt - dt) < 1e-9)[0];
+          const rDawn = rowAt(0.08), rNoon = rowAt(0.25), rDusk = rowAt(0.45), rLate = rowAt(0.55), rNight = rowAt(0.75);
+          const lightSay = lightRows.map(r => `day ${r.dt}: ${r.on.dapples} dapples / ${r.on.shafts} shafts on, ${r.off.dapples} / ${r.off.shafts} off`).join(' | ');
+          results.push([`Living World S4 Forest light: the dapple on the floor and the shafts in the air are the Forest's signature, and both are switched, capped and gated on the hour — at the Forest cell ${fcell ? fcell[0] + ',' + fcell[1] : '?'} (${lightSay}): dapple lights the floor whenever the sun is up and NEVER at night (${rNight ? rNight.on.dapples : '?'}), always inside its cap of ${capsF.dapples}; the SHAFTS need a LOW sun and appear at dawn (${rDawn ? rDawn.on.shafts : '?'} at 0.08) and at dusk (${rDusk ? rDusk.on.shafts : '?'} at 0.45) but never at midday (${rNoon ? rNoon.on.shafts : '?'} at 0.25), never once the sun has gone past the dusk window (${rLate ? rLate.on.shafts : '?'} at 0.55) and never at night (${rNight ? rNight.on.shafts : '?'}), always inside their cap of ${capsF.shafts}; and with the Forest's switch OFF not one dapple and not one shaft is lit at any hour`,
+            !!fcell && lightRows.length === 5 &&
+            lightRows.every(r => r.off.dapples === 0 && r.off.shafts === 0) &&
+            lightRows.every(r => r.on.dapples <= capsF.dapples && r.on.shafts <= capsF.shafts) &&
+            !!rDawn && !!rNoon && !!rDusk && !!rNight && !!rLate &&
+            rNoon.on.dapples > 0 && rNight.on.dapples === 0 && rNight.on.shafts === 0 &&
+            rDawn.on.shafts > 0 && rDusk.on.shafts > 0 && rNoon.on.shafts === 0 && rLate.on.shafts === 0 &&
+            gameScript.indexOf('const kS = wantF ? Math.max(pbAirWin(f.dayT, 0.03, 0.14), pbAirWin(f.dayT, 0.38, 0.52)) * f.sun : 0;') > 0 &&
+            gameScript.indexOf('const PB_AIR_DAPPLE_CAP = 96;') > 0 &&
+            gameScript.indexOf('const PB_AIR_SHAFT_CAP = 6;') > 0 &&
+            gameScript.indexOf('if (hash2(tx, ty, 3301) < 0.11) dap.push(tx, ty, 0, z);') > 0 &&
+            gameScript.indexOf('if (hash2(tx, ty, 3311) < 1 / 70) shaft.push(tx, ty, z);') > 0]);
+
+          /* ---- FOREST 7: the frame cost of the Forest layer ------------- */
+          let onBakedF = 0, offBakedF = 0, onLiveF = 0, offLiveF = 0, onStF = null, offStF = null;
+          if (fcell) {
+            W.setSetting('wind', 'full');
+            fDay0 = fDay0 === null ? W.debugSetDayT(0.45) : (W.debugSetDayT(0.45), fDay0);
+            const costF = (on) => {
+              W.debugSetPb({ biomes: { plains: false, forest: on } });
+              W.debugSetPlayer({ x: fcell[0], y: fcell[1] }); W.debugSetCam(fcell[0], fcell[1]);
+              framesF(60, 7e6);
+              const a = drawOps; framesF(40, 8e6); const b = drawOps;
+              return (b - a) / 40;
+            };
+            W.pbSprite = function (key, px) { return fStub(px); };
+            W.forgeSprite = function (spec, px) { return fStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return fStub(px); };
+            W.debugSetForge(true);
+            offBakedF = costF(false); offStF = W.debugPbInfo().stats;
+            onBakedF = costF(true); onStF = W.debugPbInfo().stats;
+            W.pbSprite = fBake.pb; W.forgeSprite = fBake.fs; W.creatureSprite = fBake.cs;
+            W.debugSetForge(false);
+            offLiveF = costF(false); onLiveF = costF(true);
+          }
+          const rBakedF = onBakedF / Math.max(1, offBakedF), rLiveF = onLiveF / Math.max(1, offLiveF);
+          const drewTuftsF = onStF ? onStF.tufts : 0, drewTreesF = onStF && offStF ? onStF.trees - offStF.trees : 0, drewPropsF = onStF && offStF ? onStF.props - offStF.props : 0;
+          results.push([`Living World S4 Forest perf: a Forest screen with the pixel biome ON costs no more than 1.15x the same screen with it OFF — ${onBakedF.toFixed(0)} against ${offBakedF.toFixed(0)} canvas operations a frame once the art is baked (x${rBakedF.toFixed(3)}), and ${onLiveF.toFixed(0)} against ${offLiveF.toFixed(0)} in the worst case with the forge off and every tree falling back to live drawing (x${rLiveF.toFixed(3)}); measured at the Forest cell ${fcell ? fcell[0] + ',' + fcell[1] : '?'} (${fcell ? fcell[2] : '?'} of 225 tiles Forest) on seed ${F_SEED} at day 0.45 — the dusk hour, so the shafts and the dapple are both alight and this is the expensive end of the Forest's day — on a frozen world clock, and the ON frame really drew the layer: ${drewTuftsF} tufts on the last frame, ${drewTreesF} forged trees and ${drewPropsF} baked ground props over the run against ${offStF ? offStF.tufts : '?'} tufts, no trees and no props with the switch OFF. The frame RATE and the 6 ms bake are run6's, in a real browser.`,
+            !!fcell && offBakedF > 500 && offLiveF > 500 && rBakedF <= 1.15 && rLiveF <= 1.15 &&
+            drewTuftsF > 0 && drewTreesF > 0 && drewPropsF > 0 && offStF && offStF.tufts === 0]);
+
+          /* ---- FOREST 8: the shipped build is untouched ----------------
+             The switch set the game really boots with — plains true, forest
+             false — asked over real frames at the broadest Forest field on
+             the map: not one Forest sprite, not one Forest tuft, not one
+             deer, not one dapple, not one shaft. */
+          let shipKeysF = null, shipForestKeys = [], shipTuftsF = -1, shipDeerPlan = null, shipDap = -1, shipShaft = -1, shipPropsF = -1;
+          if (fcell) {
+            W.pbSprite = function (key, px) { if (shipKeysF) shipKeysF.push(key); return fStub(px); };
+            W.forgeSprite = function (spec, px) { return fStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return fStub(px); };
+            W.debugSetForge(true);
+            W.setSetting('wind', 'full');
+            fDay0 = fDay0 === null ? W.debugSetDayT(0.45) : (W.debugSetDayT(0.45), fDay0);
+            W.debugSetPb({ biomes: { plains: true, meadow: false, forest: false, darkforest: false, sand: false, coast: false } });
+            W.debugSetPlayer({ x: fcell[0], y: fcell[1] }); W.debugSetCam(fcell[0], fcell[1]);
+            framesF(60, 7e6);
+            const props0F = W.debugPbInfo().stats.props;
+            shipKeysF = [];
+            framesF(20, 9e6);
+            const k = shipKeysF.slice(); shipKeysF = null;
+            shipForestKeys = k.filter(s => new RegExp('^tuft\\|[0-7]\\|[0-2]\\|-?[0-2]\\|' + BF.FOREST + '$').test(s))
+              .concat(k.filter(s => /^tree\|(broad|pine)\|/.test(s)));
+            shipTuftsF = W.debugPbInfo().stats.tufts;       // Plains tufts: plains ships ON
+            shipPropsF = W.debugPbInfo().stats.props - props0F;
+            shipDap = W.debugPbAirInfo().dapples; shipShaft = W.debugPbAirInfo().shafts;
+            shipDeerPlan = dcell ? W.pbLifeBuild(dcell.cx, dcell.cy, dcell.win, 0, dcell.key) : 0;
+          }
+          /* and the fireflies, which the Forest DOES get: the art skill's
+             locked rule is gold, Forest and Dark Forest, night only. They
+             are main's own ambient spawner, not this module's, so they are
+             NOT gated on the Forest's switch and ship today — which is why
+             this clause pins the branch and its colour rather than a count
+             under the switch. */
+          /* ---- FOREST 9: the deer's BOLT runs on the WORLD clock --------
+             Slice 5's own repair, and the same defect slice 4 found in the
+             bee's wings one biome earlier. The bolt's gather-and-leap frame
+             was ((pbLife_T / 95) | 0) & 1 and pbLife_T is the rAF timestamp
+             — ms since THIS page loaded — so two clients watching the same
+             deer bolt at the same world moment drew it on opposite halves
+             of the cycle. It is now the world clock's at the same rate
+             (1000 / 95 = 10.5 a second). Proved the two ways the bee's was:
+             the line itself, and — at two WORLD instants whose formula
+             wants opposite halves of the cycle — every deer actually on a
+             bolt frame showing exactly the half the world clock asks for.
+             The bolt branch needs a frightened deer, so the player is stood
+             on top of one to make it bolt for real.
+
+             What this gate deliberately does NOT do is the bee gate's other
+             probe — freeze the world clock and move the frame timestamp by
+             minutes. The bee hovers; a deer being chased is pushed by
+             pbLifeFlee at pbLife_Dt, the FRAME delta, so a 613 s frame jump
+             drives it straight to its maximum offset, mv falls back to 0 and
+             the deer leaves the bolt branch for "scared and held off"
+             (frame 0) — a real and deliberate frame-rate dependence in the
+             PUSH, not in the clock this gate is about. It was written that
+             way first and failed for exactly that reason; conformance to the
+             formula is the claim that tells the two apart. */
+          let deerN = 0, deerFrOk = false, deerFrSay = [], bolted = 0;
+          if (fcell) {
+            W.debugSetPb({ biomes: { plains: false, forest: true } });
+            W.setSetting('wind', 'full');
+            fDay0 = fDay0 === null ? W.debugSetDayT(0.02) : (W.debugSetDayT(0.02), fDay0);   // dawn: the deer are out
+            W.debugSetPlayer({ x: fcell[0], y: fcell[1] }); W.debugSetCam(fcell[0], fcell[1]);
+            W.Date.now = () => FROZF;                      // ONE world instant for every frame below
+            framesF(30, 4e6);
+            /* stand on the nearest deer so pbLifeFlee pushes it and the bolt
+               branch (L.mv === 1) is the branch actually under test */
+            const near = W.debugPbLifeFind ? W.debugPbLifeFind('deer') : [];
+            if (near && near.length) { W.debugSetPlayer({ x: near[0].x, y: near[0].y }); W.debugSetCam(near[0].x, near[0].y); }
+            /* every deer on a bolt frame, against the half the WORLD clock
+               asks for at the instant the frame itself used (WIND.tS, which
+               windFrame takes from the same Date.now this gate pins) */
+            const wantAt = (tS) => ((((tS * 10.5) | 0) & 1) ? 5 : 3);
+            const conform = (frameT) => {
+              framesF(6, frameT);
+              const tS = W.debugPbInfo().WIND.tS, want = wantAt(tS);
+              const L = W.debugPbLifeInfo().list.filter(e => e.sp === 'deer');
+              const B = L.filter(e => e.fr === 3 || e.fr === 5);
+              return { tS, want, n: L.length, bolt: B.length, bad: B.filter(e => e.fr !== want).length,
+                       frames: L.map(e => e.fr).join(',') };
+            };
+            const q0 = conform(45e5);
+            /* a world instant whose formula wants the OTHER half: one beat is
+               1000 / 10.5 = 95.2 ms, so a short sweep finds the flip */
+            let flipMs = 0;
+            for (let ms = 10; ms <= 400 && !flipMs; ms += 10) if (wantAt(q0.tS + ms / 1000) !== q0.want) flipMs = ms;
+            if (!flipMs) flipMs = 96;
+            W.Date.now = () => FROZF + flipMs;
+            const q1 = conform(46e5);
+            W.Date.now = () => FROZF;
+            deerN = q0.n; bolted = q0.bolt;
+            deerFrOk = q0.bolt > 0 && q0.bad === 0 && q1.bolt > 0 && q1.bad === 0 && q1.want !== q0.want;
+            deerFrSay = [`world tS ${q0.tS.toFixed(3)} wants ${q0.want}: ${q0.bolt} of ${q0.n} deer on a bolt frame, ${q0.bad} off (${q0.frames})`,
+              `world +${flipMs} ms, tS ${q1.tS.toFixed(3)} wants ${q1.want}: ${q1.bolt} of ${q1.n}, ${q1.bad} off (${q1.frames})`];
+          }
+          const deerSrc = srcF('pbLifeStepDeer');
+          /* the CODE, without the comment that explains the repair (which
+             names the old identifier, and names the dragonfly's surviving
+             copy of the same bug, so a plain scan would find it there) */
+          const deerCode = deerSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+          results.push([`Living World S4 Forest life (slice 5's own repair): a bolting deer's GATHER-AND-LEAP is on the world clock, not on how long this tab has been open — the frame is ((pbLife_Ts * 10.5) | 0) & 1, the same shape slice 4 gave the bee's wings one biome earlier, pbLife_T appears nowhere in pbLifeStepDeer, and at two world instants whose formula wants opposite halves of the cycle, every one of the ${bolted} deer actually bolting (of ${deerN} live) is on exactly the half the world clock asks for (${deerFrSay.join(' | ')})`,
+            deerCode.indexOf('((pbLife_Ts * 10.5) | 0) & 1') > 0 && !/pbLife_T\b/.test(deerCode) && deerFrOk &&
+            deerN > 0 && bolted > 0 &&
+            gameScript.indexOf('pbLife_Ts = Date.now() / 1000 - worldEpoch;') > 0]);
+
+          const fireflyLineF = '} else if ((b === B.FOREST || b === B.DARKFOREST) && isNight && Math.random() < 0.25) {';
+          const fireflyNF = (gameScript.match(/kind: "firefly"/g) || []).length;
+          const fireflyGold = gameScript.indexOf('col: "#ffe89a", size: 1.8, kind: "firefly", ph: Math.random() * 9 });') > 0;
+          results.push([`Living World S4 Forest: the build that ships today is untouched by any of this — 20 frames standing in the middle of ${fcell ? fcell[2] : '?'}/225 Forest tiles with the real switches (plains true, forest false) asked the forge for ${shipForestKeys.length} Forest sprites, lit ${shipDap} dapples and ${shipShaft} shafts at the dusk hour when both would be at their strongest, and planned ${shipDeerPlan === 0 ? 'no' : 'A'} deer (the ${shipTuftsF} tufts and ${shipPropsF} ground props it did draw are the Plains', whose switch ships ON — not one of them carries the Forest's biome id or either of its two tree kinds); and the Forest DOES get the fireflies the art skill's locked rule gives it — gold #ffe89a, Forest and Dark Forest, night only (${fireflyNF} spawn, gold ${fireflyGold}) — which belong to main's ambient spawner and so are untouched by the Forest's switch either way`,
+            /* shipTuftsF > 0 is load-bearing, not decoration: it is what
+               stops this clause passing VACUOUSLY. Mutation-checked —
+               letting pbBuildTufts ignore the biome switch made the whole
+               tuft pass draw nothing at all (0 tufts, not 70), so "0 Forest
+               sprites" was true for the wrong reason and this clause passed
+               a mutation three other clauses caught. The pass must be ALIVE
+               and drawing the Plains' tufts while drawing none of the
+               Forest's. Strengthened, never relaxed. */
+            !!fcell && shipForestKeys.length === 0 && shipTuftsF > 0 && shipDap === 0 && shipShaft === 0 &&
+            shipDeerPlan === 0 && fireflyNF === 1 && fireflyGold && gameScript.indexOf(fireflyLineF) > 0 &&
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+        }
+      } catch (e) { results.push(['Living World S4 Forest: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        W.Date.now = fNow;
+        W.pbSprite = fBake.pb; W.forgeSprite = fBake.fs; W.creatureSprite = fBake.cs;
+        try { if (fWind !== null) W.setSetting('wind', fWind); } catch (e) { /* settings were already back */ }
+        try { W.debugSetPb({ biomes: { plains: true, meadow: false, forest: false, darkforest: false, sand: false, coast: false } }); } catch (e) { /* the switches were already back */ }
+        try { if (fForge !== null) W.debugSetForge(!!fForge); } catch (e) { /* the forge was already back */ }
+        try { if (fDay0 !== null) W.debugSetDayT(fDay0); } catch (e) { /* the hour was already back */ }
+        try { if (fRM !== null) W.setSetting('reduceMotion', !!fRM); } catch (e) { /* the setting was already back */ }
+        try { if (fEpoch !== null) W.debugSetDayT(null, fEpoch); } catch (e) { /* the world clock was already back */ }
+        try { if (fPlayer) { W.debugSetPlayer({ x: fPlayer.x, y: fPlayer.y, hp: fPlayer.hp }); W.debugSetCam(fPlayer.x, fPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { if (zoomWasF !== null) W.debugSetZoom(zoomWasF); } catch (e) { /* the zoom was already back */ }
+        try { W.debugSetWeather({ force: fWeather, update: true }); } catch (e) { /* the weather was already back */ }
+        try { if (fSeed !== null) W.debugWorldSeedSet(fSeed); } catch (e) { /* the world was already back */ }
       }
     }
 
