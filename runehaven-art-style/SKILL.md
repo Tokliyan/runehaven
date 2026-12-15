@@ -177,8 +177,13 @@ What it is, with the switch on:
 - **Gates.** run4 2211 -> **2220 PASS / 1 FAIL**, run6 29 -> **31 PASS / 0
   FAIL**, run3 and run5 clean (1366 coverage draws) — the count rose by
   exactly the 9 and 2 clauses this slice added. run4's one FAIL is the
-  pre-existing S2 emote flake and the proof is a full run4 on the branch head
+  pre-existing S2 emote clause and the proof is a full run4 on the branch head
   BEFORE a line of this slice was written: 2211 PASS / 1 FAIL, same clause.
+  **Correction to slices 4 and 5, which both called it a flake: tonight it
+  failed three runs out of three** — the baseline and both post-change runs —
+  so in this container it is reproducible, not intermittent, and it deserves
+  a day session rather than another night's footnote. All nine of this
+  slice's clauses passed in both post-change runs.
   run6's Colosseum frame-rate clause did not fire tonight. 115 Dark Forest
   sprites bake for real in 0.71 ms average (p95 1.60), 0 null, 0 bad — though
   the dearest of them uses exactly 40 colours, the cap itself.
