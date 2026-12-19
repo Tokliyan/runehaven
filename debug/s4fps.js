@@ -60,21 +60,35 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
     const BN = { plains: B.PLAINS, meadow: B.MEADOW, forest: B.FOREST, darkforest: B.DARKFOREST, sand: B.SAND };
     const want = BN[KEY];
     if (want === undefined) return { err: 'no biome ' + KEY };
-    let best = null;
+    /* Slice 7: the "more than 100 of the surrounding 121 tiles" test below is
+       unchanged and is still what a spot has to clear. What is new is the
+       FALLBACK: SAND is a shore ribbon, so no window anywhere on the map
+       reaches 100 (the densest within 900 tiles of spawn holds 51) and this
+       tool simply printed "no spot sand" and exited 1. A biome that cannot
+       be stood in the middle of still has a frame cost worth measuring, so
+       when nothing clears 100 the walk now takes the DENSEST window it saw
+       and says so in `same`. For every biome that does clear 100 — plains,
+       meadow, forest, darkforest — the first branch still wins on exactly
+       the tile it always picked, so nothing measured before moves. */
+    let best = null, bestAny = null;
     for (let r = 4; r < 900 && !best; r += 3) for (let a = 0; a < 72 && !best; a++) {
       const x = Math.round(SPAWN.x + Math.cos(a / 72 * 6.283) * r), y = Math.round(SPAWN.y + Math.sin(a / 72 * 6.283) * r);
       if (biomeAt(x, y) !== want) continue;
       let same = 0;
       for (let oy = -5; oy <= 5; oy++) for (let ox = -5; ox <= 5; ox++) if (biomeAt(x + ox, y + oy) === want) same++;
-      if (same > 100) best = { x, y };
+      if (!bestAny || same > bestAny.same) bestAny = { x, y, same };
+      if (same > 100) best = { x, y, same };
     }
+    const dense = !!best;
+    if (!best) best = bestAny;
     if (!best) return { err: 'no spot ' + KEY };
     for (const m of mobs) if (Math.hypot(m.x - best.x, m.y - best.y) < 16) { m.x += 40; m.y += 40; }
     debugSetDayT(DAYT);
     me.x = best.x + 0.5; me.y = best.y + 0.5; cam.x = me.x; cam.y = me.y;
-    return { at: best, biome: biomeAt(best.x, best.y) };
+    return { at: best, biome: biomeAt(best.x, best.y), same: best.same, dense };
   }, { KEY, DAYT });
   if (spot.err) { console.log(spot.err); await b.close(); process.exit(1); }
+  console.log(`${KEY} spot ${spot.at.x},${spot.at.y}: ${spot.same} of the surrounding 121 tiles are ${KEY}` + (spot.dense ? '' : ' — the DENSEST window on this seed, since none reaches the usual 100 (this biome is a ribbon)'));
 
   for (const z of ZOOMS) {
     await p.evaluate((z) => debugSetZoom(z), z);
