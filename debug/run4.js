@@ -18062,6 +18062,497 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         try { if (kSeed !== null) W.debugWorldSeedSet(kSeed); } catch (e) { /* the world was already back */ }
       }
     }
+    /* ============== Living World S4 — SAND (daily slice 7) ==============
+       The biome recipe's step 1: gates for the SAND only, in run4 (the
+       real-canvas half is run6's). Nothing above is touched — this is its
+       own block, with its own clock, seed and bake stand-ins, and it hands
+       all of them back in its own finally.
+
+       Sand is the odd one of the five forged biomes and almost everything
+       below follows from that. It is not a field but a RIBBON: the densest
+       15x15 window anywhere on this seed holds 78 tiles of 225, where the
+       grass biomes hold 180 to 225, so the cell scan asks for 60. It is the
+       only forged biome with NO forged trees at all — pbTreeKind returns
+       null for it over its whole domain. Its ground is the brightest in the
+       game and the cheapest in colours (five), a field of wind RIPPLES that
+       tile seamlessly, and it covers under a fifth of the tile so the flat
+       top still reads through. Its DUNE GRASS clings to the grass edge and
+       all but vanishes out on the open beach. It carries two ambient kinds,
+       the CRAB that scuttles sideways and the GULL that wheels overhead,
+       both of them creatures of the day. And it is the only biome with a
+       wind-borne particle of its own besides the Meadow's petals: BLOWING
+       SAND, capped at fourteen.
+
+       SAND SHIPS FALSE and this block leaves it false. The parity gate is
+       the one that matters for tonight: the switch set the game really
+       boots with (plains true, forest true, sand false) must ask the forge
+       for no Sand sprite, draw no Sand tuft, plan no crab and no gull, and
+       raise not one streak of blowing sand. ======================== */
+    {
+      const W = window;
+      let nEpoch = null, nSeed = null, nDay0 = null, nWind = null, nPlayer = null, nRM = null;
+      const nBake = { pb: W.pbSprite, fs: W.forgeSprite, cs: W.creatureSprite };
+      const nNow = W.Date.now;
+      let nForge = null, zoomWasN = null, nWeather = null;
+      try {
+        const nHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugPbLifeInfo', 'debugSetDayT', 'debugWorldSeedSet',
+          'debugSetPlayer', 'debugSetCam', 'debugSetForge', 'debugForgeInfo', 'debugSettingsInfo', 'setSetting', 'biomeAt',
+          'pbTuftSprite', 'pbTreeSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors', 'pbTuftPlan', 'pbTreeKind',
+          'pbTreeSize', 'pbLifeBuild', 'pbLifeFits', 'pbAirSpawn', 'pbTn', 'windFrame', 'pbSprite', 'forgeSprite',
+          'creatureSprite', 'hash2', 'pbFrameStart', 'featureTypeAt', 'debugSetZoom', 'nightAlpha', 'debugSetWeather', 'debugWeatherInfo', 'debugLifeAt', 'groundCacheReset'];
+        const nMissing = nHooks.filter(k => typeof W[k] !== 'function');
+        if (nMissing.length) {
+          results.push([`Living World S4 Sand: the hooks exist (missing: ${nMissing.join(', ')})`, false]);
+        } else {
+          const WIN = W.debugWorldInfo(), BN = WIN.B, NN = WIN.N;
+          const S_SEED = 123456789, S_EP = 1000000;
+          nSeed = W.debugWorldSeedSet(S_SEED);
+          nEpoch = W.debugSetDayT(null, S_EP);
+          nPlayer = W.debugWorldInfo().player;
+          nForge = W.debugForgeInfo().FORGE_ON;
+          nWind = W.debugSettingsInfo().SETTINGS.wind;
+          nRM = W.debugSettingsInfo().SETTINGS.reduceMotion;
+          /* CLEAR WEATHER is pinned for the whole block, as it is for the
+             Forest and the Dark Forest. It matters more here than anywhere:
+             blowing sand is a function of WIND.s, which is the weather's own
+             strength, and the weather is a function of the world clock — so
+             an unpinned gate would measure a different wind on every run,
+             and the one weather that raises sand most easily (snow, 0.75
+             against clear's 0.55) would quietly stand in for the clear sky
+             the claim is about. */
+          nWeather = W.debugWeatherInfo().force;
+          W.debugSetWeather({ force: 'clear', update: true });
+          const FROZN = nNow.call(W.Date);
+          const nStub = (px) => ({ cv: {}, W: 8, H: 8, ax: 4, ay: 4, px: px || 0.625, colors: 8, pb: true, look: 's4sand' });
+          const framesN = (n, t0) => { for (let i = 0; i < n; i++) { const q = rafQ.slice(); rafQ.length = 0; for (const cb of q) cb(t0 + i * 16.6); } };
+          const srcN = (name) => {
+            const i = gameScript.indexOf('function ' + name + '(');
+            if (i < 0) return '';
+            const bal = (s) => { let d = 0; for (let j = 0; j < s.length; j++) { const c = s[j]; if (c === '{') d++; else if (c === '}') d--; } return d; };
+            const first = gameScript.slice(i, gameScript.indexOf('\n', i));
+            if (first.indexOf('{') >= 0 && bal(first) === 0) return first;
+            return gameScript.slice(i, gameScript.indexOf('\n}', i) + 2);
+          };
+          /* THE SAND CELL. Sand is a shore ribbon, never a field: on this
+             seed the DENSEST 15x15 window anywhere holds 78 of 225 tiles,
+             against the Plains' and Forest's 200+ and the Dark Forest's 192,
+             so blocks 8-11's thresholds find nothing at all here and this one
+             asks for 60. The scan is a pure function of the seed. */
+          let scell = null;
+          for (let r = 0; r < 9000 && !scell; r++) {
+            const tx = 60 + (r * 71) % (NN - 120), ty = 60 + (r * 131) % (NN - 120);
+            let n = 0;
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (W.biomeAt(tx + dx, ty + dy) === BN.SAND) n++;
+            if (n >= 60) scell = [tx, ty, n];
+          }
+
+          /* ---- SAND 1: its scenery keys, and the trees it does NOT have --
+             A TUFT carries its biome in the key, so a Sand tuft can never be
+             served another biome's sprite. There is no tree key to separate,
+             because Sand is the one forged biome pbTreeKind gives no tree at
+             all: the README's Sand row asks for "palm-like coast trees" and
+             there are none, which the slice report records and does not
+             invent. */
+          const grabN = (b, kinds) => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try { for (const kind of kinds) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++) W.pbTuftSprite(kind, v, k, b, 0.625); }
+            finally { W.pbSprite = real; }
+            return got;
+          };
+          const grabPropsN = () => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try { for (const kind of ['shells', 'driftwood', 'starfish', 'pebbles']) for (let v = 0; v < 3; v++) W.pbPropSprite(kind, v, 0.625, true); }
+            finally { W.pbSprite = real; }
+            return got;
+          };
+          const nTuftA = grabN(BN.SAND, [5]), nPropA = grabPropsN();
+          W.pbFrameStart(); W.pbFrameStart();
+          W.debugSetCam((nPlayer ? nPlayer.x : 0) + 61, (nPlayer ? nPlayer.y : 0) - 43);
+          const nTuftB = grabN(BN.SAND, [5]), nPropB = grabPropsN();
+          W.debugSetCam(nPlayer ? nPlayer.x : 0, nPlayer ? nPlayer.y : 0);
+          const pTuftN = grabN(BN.PLAINS, [5]), fTuftN = grabN(BN.FOREST, [5]), kTuftN = grabN(BN.DARKFOREST, [5]);
+          const nKeysA = nTuftA.concat(nPropA), nKeysB = nTuftB.concat(nPropB);
+          const nSame = nKeysA.length === nKeysB.length && nKeysA.every((k, i) => k === nKeysB[i]);
+          const nDistinct = new Set(nKeysA).size;
+          const nSharedP = nTuftA.filter(k => pTuftN.indexOf(k) >= 0), nSharedF = nTuftA.filter(k => fTuftN.indexOf(k) >= 0),
+                nSharedK = nTuftA.filter(k => kTuftN.indexOf(k) >= 0);
+          const nGrammarBad = nTuftA.filter(k => !new RegExp('^tuft\\|5\\|[0-2]\\|-?[0-2]\\|' + BN.SAND + '@0\\.62500$').test(k));
+          const nPropGrammarBad = nPropA.filter(k => !/^prop\|(shells|driftwood|starfish|pebbles)\|[0-2]@0\.62500$/.test(k));
+          /* no tree, over pbTreeKind's whole domain and not just one probe */
+          const nTreeKinds = new Set();
+          for (let i = 0; i < 2000; i++) nTreeKinds.add(W.pbTreeKind({ tx: (i * 7) % NN, ty: (i * 13) % NN, h: (i % 100) / 100 }, BN.SAND));
+          const nNoTrees = nTreeKinds.size === 1 && nTreeKinds.has(null);
+          results.push([`Living World S4 Sand forge: every Sand scenery sprite has a STABLE key, and Sand is the one forged biome with no tree at all — ${nTuftA.length} tuft (the DUNEGRASS kind, which no other biome's pbTuftPlan asks for, x 3 variants x 5 lean frames) and ${nPropA.length} ground-prop keys from its four distinct kinds (shells, driftwood, starfish, pebbles — the list names shells twice), ${nDistinct} of them distinct, byte for byte the same when asked again two frames and a moved camera later (${nSame ? 'identical' : 'DRIFTED'}), the tuft keys all of the kind|variant|lean|biome shape with Sand's own biome id ${BN.SAND} in them (${nGrammarBad.length} odd${nGrammarBad.length ? ': ' + nGrammarBad.slice(0, 3).join(' ') : ''}) and the prop keys all of the kind|variant shape (${nPropGrammarBad.length} odd), so sharing NOT ONE key with the same Plains (${nSharedP.length}), Forest (${nSharedF.length}) or Dark Forest (${nSharedK.length}) tufts; and over 2000 tile hashes spanning pbTreeKind's whole domain the Sand is handed ${JSON.stringify([...nTreeKinds])} — no forged tree exists for this biome, so the README Sand row's "palm-like coast trees" and "beach boulders" are absent and are REPORTED, never invented`,
+            nTuftA.length === 15 && nPropA.length === 12 && nDistinct === 27 && nSame &&
+            nGrammarBad.length === 0 && nPropGrammarBad.length === 0 &&
+            nSharedP.length === 0 && nSharedF.length === 0 && nSharedK.length === 0 && nNoTrees &&
+            gameScript.indexOf('  sand:       ["shells", "driftwood", "starfish", "shells", "pebbles"],') > 0 &&
+            gameScript.indexOf('const PB_TUFT_KINDS = ["grass", "tallgrass", "flowers", "fern", "deadgrass", "dunegrass", "reeds", "lily"];') > 0 &&
+            gameScript.indexOf('return pbSprite("tuft|" + kind + "|" + v + "|" + kk + "|" + b, px, PB_TUFT_BOX, pbTuftDraw(kind, v, kk, b), { finish: false });') > 0 &&
+            gameScript.indexOf('return pbSprite("prop|" + kind + "|" + v, px, PB_PROP_BOX, pbPropDraw(kind, v), { force });') > 0]);
+
+          /* ---- SAND 2: the ripples, and that they really do tile --------
+             The brightest ground in the game and the cheapest in colours.
+             It is the only forged ground that is a FIELD rather than a
+             scatter: every one of the 192x192 art pixels is tested against a
+             travelling ripple phase, and the dark trough and pale crest are
+             laid where that phase falls. Two things are proved rather than
+             asserted. First it TILES: the linear part of the phase advances
+             by a whole number of periods over the tile (192 * 2 / 12 = 32 and
+             192 * 4 / 12 = 64) and the wobble on top is pbTn, which wraps by
+             construction, so there is no seam down a run of beach. Second it
+             is SPARSE: the ripples and specks cover under a fifth of the
+             tile, which is why the flat top and pbTone still read through.
+             What it does NOT do is turn with the wind — the phase vector is
+             the constant (2, 4) and no part of this branch reads WIND — so
+             the README's "ripples that shift direction with the wind" is not
+             what ships, and the slice reports it rather than redrawing the
+             texture the slice itself says not to redraw. */
+          const nTexA = W.pbTexGen(BN.SAND), nTexB = W.pbTexGen(BN.SAND);
+          let nTexSame = nTexA.length === nTexB.length;
+          for (let i = 0; nTexSame && i < nTexA.length; i++) if (nTexA[i] !== nTexB[i]) nTexSame = false;
+          const sameAsN = (o) => { if (nTexA.length !== o.length) return false; for (let i = 0; i < nTexA.length; i++) if (nTexA[i] !== o[i]) return false; return true; };
+          const nIsPlains = sameAsN(W.pbTexGen(BN.PLAINS)), nIsDark = sameAsN(W.pbTexGen(BN.DARKFOREST));
+          const nTexCols = new Set();
+          let nOpaque = 0;
+          for (let i = 0; i < nTexA.length; i += 4) { nTexCols.add(((nTexA[i] << 24) | (nTexA[i + 1] << 16) | (nTexA[i + 2] << 8) | nTexA[i + 3]) >>> 0); if (nTexA[i + 3]) nOpaque++; }
+          const MAXCN = W.debugForgeInfo().FORGE_MAX_COLORS;
+          const lumN = (a) => { let s = 0, n = 0; for (let i = 0; i < a.length; i += 4) { if (!a[i + 3]) continue; s += 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]; n++; } return n ? s / n : -1; };
+          const nLum = lumN(nTexA), pLumN = lumN(W.pbTexGen(BN.PLAINS));
+          /* the seam, measured: the wobble wraps on both axes and the linear
+             part leaves no remainder */
+          let seamBad = 0;
+          for (let y = 0; y < 192; y += 3) {
+            if (Math.abs(W.pbTn(0, y, 48, 81) - W.pbTn(192, y, 48, 81)) > 1e-12) seamBad++;
+            if (Math.abs(W.pbTn(y, 0, 48, 81) - W.pbTn(y, 192, 48, 81)) > 1e-12) seamBad++;
+          }
+          const linRem = ((192 * 2) % 12) + ((192 * 4) % 12);
+          const nTc = W.pbTuftColors(BN.SAND), pTcN = W.pbTuftColors(BN.PLAINS);
+          const toneBadN = ['dk', 'md', 'lt', 'tip'].filter(k => nTc[k] === pTcN[k]);
+          const sandBranch = (gameScript.match(/\} else if \(b === B\.SAND\) \{[\s\S]*?\} else if \(b === B\.SHALLOW/) || [''])[0];
+          const noWindInTex = sandBranch.length > 50 && sandBranch.indexOf('WIND') < 0;
+          results.push([`Living World S4 Sand forge: the beach is a field of wind ripples that TILES, derived from the locked palette hue and inside the colour cap — the ${Math.sqrt(nTexA.length / 4) | 0}-art-px texture is ${nTexCols.size} colours of the ${MAXCN} allowed (the cheapest ground in the game: the Dark Forest's is 7, the Plains' 12, the Forest's and Meadow's 14), byte-identical when built twice (${nTexSame ? 'identical' : 'DRIFTED'}) and neither the Plains' (${nIsPlains ? 'IDENTICAL' : 'its own'}) nor the Dark Forest's (${nIsDark ? 'IDENTICAL' : 'its own'}); it is the BRIGHTEST ground in S4 at mean luminance ${nLum.toFixed(1)} against the Plains' ${pLumN.toFixed(1)}, and the SPARSEST, covering ${nOpaque} of the ${nTexA.length / 4} art pixels (${(100 * nOpaque / (nTexA.length / 4)).toFixed(1)}%) so the flat top and pbTone's rolling patches still read through it; the ripple phase has NO SEAM — its linear part advances a whole number of periods across the tile (remainder ${linRem}) and the wobble on top is pbTn, which wraps on both axes (${seamBad} mismatches of 128 probes) — and its direction is the CONSTANT (2, 4), with no WIND term anywhere in the branch (${noWindInTex}), so the ripples do not turn with the wind and the slice reports that rather than redrawing the texture. The Sand's own tuft palette ${JSON.stringify(nTc)} comes off PAL[B.SAND] #e6d5a0 and differs from the Plains' (${toneBadN.join(' ') || 'all four differ'})`,
+            nTexSame && !nIsPlains && !nIsDark && nTexCols.size > 1 && nTexCols.size <= MAXCN &&
+            nLum > pLumN && nOpaque > 0 && nOpaque < nTexA.length / 4 * 0.25 &&
+            seamBad === 0 && linRem === 0 && noWindInTex && toneBadN.length === 0 &&
+            gameScript.indexOf('[B.SAND]:       ["#e6d5a0", "#e4d39e"],') > 0 &&
+            srcN('pbTuftColors').indexOf('const base = PAL[b] ? PAL[b][0] : "#8fb562";') > 0 &&
+            gameScript.indexOf('const dk = pbMix(base, 0.86, 0.3), lt = pbMix(base, 1.05, 0.2);') > 0 &&
+            gameScript.indexOf('const w = (x * 2 + y * 4 + pbTn(x, y, 48, 81) * 22) / 12;') > 0 &&
+            gameScript.indexOf('if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);') > 0 &&
+            srcN('pbTn').indexOf('const P = PB_TEX / cell, fx = x / cell, fy = y / cell;') > 0]);
+
+          /* ---- SAND 3: dune grass clings to the grass edge --------------
+             Measured, not changed. pbTuftPlan gives a Sand tile dune grass
+             above hash 0.55 when a cardinal neighbour is grass and only
+             above 0.95 when none is, and the difference that makes on the
+             real beach is the whole character of the biome: a fringe of
+             marram where the dunes meet the field, and a bare swept beach
+             out by the water. The slice's own instruction is "the texture
+             reads like fabric: report, do not redraw", so nothing here moves. */
+          let nTiles = 0, nTufts = 0, nDune = 0, nProps = 0, nEdgeTiles = 0, nEdgeTufts = 0, nOpenTufts = 0;
+          if (scell) {
+            const PPN = 0.06;                                  // PB_PROP_P.sand, pinned in the clause below
+            for (let ty = scell[1] - 40; ty <= scell[1] + 40; ty++) for (let tx = scell[0] - 40; tx <= scell[0] + 40; tx++) {
+              if (tx < 0 || ty < 0 || tx >= NN || ty >= NN || W.biomeAt(tx, ty) !== BN.SAND) continue;
+              nTiles++;
+              const plan = W.pbTuftPlan(tx, ty, BN.SAND);
+              let gN = false;
+              for (let k = 0; k < 4; k++) { const nb = W.biomeAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)); if (nb === BN.PLAINS || nb === BN.MEADOW || nb === BN.FOREST) gN = true; }
+              if (gN) { nEdgeTiles++; nEdgeTufts += plan[0]; } else nOpenTufts += plan[0];
+              if (plan[0] > 0) { nTufts += plan[0]; if (plan[1] === 5) nDune += plan[0]; }
+              if (W.hash2(tx, ty, 1931) <= PPN) nProps++;
+            }
+          }
+          const nEdgeRate = nEdgeTufts / Math.max(1, nEdgeTiles), nOpenRate = nOpenTufts / Math.max(1, nTiles - nEdgeTiles);
+          results.push([`Living World S4 Sand: the dune grass clings to the grass edge and the open beach is swept bare, MEASURED here and not changed (the slice says report the fabric-like texture, do not redraw) — over ${nTiles} Sand tiles around ${scell ? scell[0] + ',' + scell[1] : '?'} on seed ${S_SEED}: ${nTufts} tufts, ${(nTufts / Math.max(1, nTiles)).toFixed(3)} a tile, every one of them the DUNEGRASS kind (${nDune} of ${nTufts}, the only kind pbTuftPlan ever gives this biome); but the average hides the biome — the ${nEdgeTiles} tiles with a grass biome as a cardinal neighbour carry ${nEdgeTufts} of them, ${nEdgeRate.toFixed(3)} a tile, against ${nOpenTufts} on the ${nTiles - nEdgeTiles} tiles out on the open beach, ${nOpenRate.toFixed(3)} a tile, a factor of ${(nEdgeRate / Math.max(1e-9, nOpenRate)).toFixed(1)}, because the plan asks for hash > 0.55 beside grass and hash > 0.95 away from it; and ${nProps} ground props lie on ${(100 * nProps / Math.max(1, nTiles)).toFixed(2)}% of tiles at PB_PROP_P.sand 0.06, the second thinnest in the file after the Meadow's clover`,
+            !!scell && nTiles > 300 && nTufts > 0 && nDune === nTufts && nProps > 0 &&
+            nEdgeTiles > 0 && nTiles - nEdgeTiles > 0 && nEdgeRate > nOpenRate * 3 &&
+            gameScript.indexOf('    return [(grassN ? h > 0.55 : h > 0.95) ? 1 : 0, 5];') > 0 &&
+            gameScript.indexOf('    for (let k = 0; k < 4; k++) { const nb = biomeAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)); if (nb === B.PLAINS || nb === B.MEADOW || nb === B.FOREST) grassN = true; }') > 0 &&
+            gameScript.indexOf('const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };') > 0]);
+
+          /* ---- SAND 4: the CRAB and the GULL, both of the day -----------
+             Sand is the only biome in the module with TWO ambient kinds of
+             its own, and they are the two halves of a beach: the crab on the
+             ground, which only exists where there is water within two tiles,
+             and the gull in the air, which only exists where there is water
+             within six. Both are deterministic, both are creatures of the
+             day, and with the Sand's switch off neither can be planned. */
+          W.Date.now = () => FROZN;
+          W.pbSprite = function (key, px) { return nStub(px); };
+          W.forgeSprite = function (spec, px) { return nStub(px); };
+          W.creatureSprite = function (key, look, owner, mkSpec, px) { return nStub(px); };
+          W.debugSetForge(true);
+          W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
+          const sigN = (p) => JSON.stringify(p, (k, v) => typeof v === 'number' ? +v.toFixed(6) : (ArrayBuffer.isView(v) ? Array.prototype.slice.call(v).map(z => +z.toFixed(6)) : v));
+          const lifeProbe = (sp) => {
+            let cell = null;
+            for (let r = 0; r < 8000 && !cell; r++) {
+              const cx = 6 + (r * 17) % 240, cy = 6 + (r * 29) % 240;
+              const pl = W.pbLifeBuild(cx, cy, 1000 + (r % 40), 0, (cx * 1024 + cy) * 8);
+              if (pl && pl.g && pl.g.length && pl.g.some(g => g.sp === sp)) cell = { cx, cy, win: 1000 + (r % 40), key: (cx * 1024 + cy) * 8, plan: pl };
+            }
+            if (!cell) return null;
+            const a = sigN(cell.plan);
+            const same = sigN(W.pbLifeBuild(cell.cx, cell.cy, cell.win, 0, cell.key)) === a;
+            W.debugSetPlayer({ x: (nPlayer ? nPlayer.x : 0) + 900, y: (nPlayer ? nPlayer.y : 0) - 700 });
+            W.debugSetCam((nPlayer ? nPlayer.x : 0) + 900, (nPlayer ? nPlayer.y : 0) - 700);
+            const viewer = sigN(W.pbLifeBuild(cell.cx, cell.cy, cell.win, 0, cell.key)) === a;
+            const win = sigN(W.pbLifeBuild(cell.cx, cell.cy, cell.win + 1, 0, cell.key)) !== a;
+            const biomes = [...new Set(cell.plan.g.filter(g => g.sp === sp).map(g => g.b))];
+            W.debugSetPb({ biomes: { sand: false } });
+            const off = W.pbLifeBuild(cell.cx, cell.cy, cell.win, 0, cell.key);
+            W.debugSetPb({ biomes: { sand: true } });
+            return { cell, same, viewer, win, biomes, off, n: cell.plan.g.filter(g => g.sp === sp).map(g => g.n), groups: cell.plan.g.length };
+          };
+          const crabP = lifeProbe(1), gullP = lifeProbe(3);
+          const sandFns = ['pbLifeMakeCrab', 'pbLifeMakeGull', 'pbLifeCrabGrid', 'pbLifeWingGrid', 'pbLifeStepCrab', 'pbLifeStepGull'];
+          const sandImpure = sandFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y|pbLife_T\b/.test(srcN(n)));
+          /* the two habitats really are water-bound, asked of every biome id
+             the world has and not only of the ones next door */
+          const crabElse = [], gullElse = [];
+          for (let b = 0; b < 19; b++) {
+            if (b !== BN.SAND && W.pbLifeFits(1, scell ? scell[0] : 100, scell ? scell[1] : 100, b)) crabElse.push(b);
+            if (b !== BN.SAND && b !== BN.SHALLOW && b !== BN.WATER && W.pbLifeFits(3, scell ? scell[0] : 100, scell ? scell[1] : 100, b)) gullElse.push(b);
+          }
+          results.push([`Living World S4 Sand life: Sand is the only biome with TWO ambient kinds of its own — the CRAB on the ground and the GULL in the air — and both are placed deterministically: the crab's plan for cell ${crabP ? crabP.cell.cx + ',' + crabP.cell.cy : '?'} in window ${crabP ? crabP.cell.win : '?'} (${crabP ? crabP.groups : 0} group(s), ${crabP ? JSON.stringify(crabP.n) : '?'} crabs) and the gull's for ${gullP ? gullP.cell.cx + ',' + gullP.cell.cy : '?'} in ${gullP ? gullP.cell.win : '?'} (${gullP ? JSON.stringify(gullP.n) : '?'} gulls) are each byte-identical when built again (${crabP && crabP.same} / ${gullP && gullP.same}), unchanged from a viewer 900 tiles away (${crabP && crabP.viewer} / ${gullP && gullP.viewer}), different in the next window (${crabP && crabP.win} / ${gullP && gullP.win}), carry Sand as their biome (${crabP ? JSON.stringify(crabP.biomes) : '?'} / ${gullP ? JSON.stringify(gullP.biomes) : '?'}, Sand is ${BN.SAND}) and are NOT BUILT AT ALL with the Sand's switch off (${crabP && crabP.off === 0 ? 'no plan' : 'STILL PLANNED'} / ${gullP && gullP.off === 0 ? 'no plan' : 'STILL PLANNED'}); both habitats are water-bound and nothing else on the map qualifies — the crab needs Sand with water inside two tiles (${crabElse.join(' ') || 'no other biome'}) and the gull Sand with water inside six, or open water with land inside five, and no third thing (${gullElse.join(' ') || 'no other biome'}); and not one of the six makers, grids and steppers reads a random, the frame timestamp, the camera or the player (${sandImpure.join(' ') || 'none'})`,
+            !!crabP && !!gullP && crabP.same && gullP.same && crabP.viewer && gullP.viewer && crabP.win && gullP.win &&
+            crabP.off === 0 && gullP.off === 0 && crabElse.length === 0 && gullElse.length === 0 &&
+            crabP.biomes.length === 1 && crabP.biomes[0] === BN.SAND && sandImpure.length === 0 &&
+            gameScript.indexOf('case PB_LIFE_CRAB: return b === B.SAND && !arenaFloorAt(tx, ty, b) && pbLifeWaterNear2(tx, ty);') > 0 &&
+            gameScript.indexOf('case PB_LIFE_GULL: return b === B.SAND ? pbLifeRing(tx, ty, 6, pbLifeWaterAny) : (b === B.SHALLOW || b === B.WATER) ? pbLifeRing(tx, ty, 5, pbLifeLandAny) : false;') > 0 &&
+            gameScript.indexOf('  return b === B.SAND && pbOn(b) && heightAt(tx, ty) === lvl && !arenaFloorAt(tx, ty, b);') > 0 &&
+            gameScript.indexOf('if (!pbOn(b) || !pbLifeFits(sp, tx, ty, b)) continue;') > 0 &&
+            srcN('pbLifeEnsure').indexOf('if (!pbOn(g.b)) continue;') > 0]);
+
+          /* ---- SAND 5: the beach is the most crowded screen in S4 --------
+             Two kinds at once, both of them of the day, and that is what the
+             one cap of 24 has to hold. Measured at the Sand cell across the
+             day and at the zoomed-out view, where the beach comes nearer to
+             filling the cap than any other biome measured so far. */
+          let capBadN = 0, probesN = 0, bestN = null, wideN = null, hoursN = [], nightN = [];
+          if (scell) {
+            for (const dt of [0.02, 0.1, 0.25, 0.4, 0.48, 0.6, 0.8]) {
+              nDay0 = nDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), nDay0);
+              W.debugSetPlayer({ x: scell[0], y: scell[1] }); W.debugSetCam(scell[0], scell[1]);
+              framesN(20, 2e6 + probesN * 1e5);
+              const L = W.debugPbLifeInfo();
+              probesN++;
+              if (L.drawnLastFrame !== Math.min(L.candidates, L.cap)) capBadN++;
+              hoursN.push(`day ${dt}: ${L.candidates} candidates, ${L.bySpecies.crab} crabs and ${L.bySpecies.gull} gulls drawn`);
+              if (dt >= 0.48) nightN.push(L.candidates);
+              if (!bestN || L.candidates > bestN.cand) bestN = { dt, cand: L.candidates, drawn: L.drawnLastFrame, crab: L.bySpecies.crab, gull: L.bySpecies.gull };
+            }
+            zoomWasN = W.debugSetZoom(1).zoomTarget === 1 ? 1.6 : null;
+            W.debugSetZoom(1);
+            nDay0 = nDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), nDay0);
+            W.debugSetPlayer({ x: scell[0], y: scell[1] }); W.debugSetCam(scell[0], scell[1]);
+            framesN(40, 25e5);
+            const L = W.debugPbLifeInfo();
+            wideN = { cand: L.candidates, drawn: L.drawnLastFrame, crab: L.bySpecies.crab, gull: L.bySpecies.gull, cap: L.cap, view: W.debugSetZoom(1).viewW | 0 };
+            W.debugSetZoom(1.6);
+          }
+          results.push([`Living World S4 Sand life: the beach is the most crowded ambient screen in S4 and it still lives inside the module's ONE cap of ${W.debugPbLifeInfo().cap} — over ${probesN} hour probes at the Sand cell ${scell ? scell[0] + ',' + scell[1] : '?'} the drawn count is always min(candidates, cap) (${capBadN} off); ${hoursN.join(' | ')} — both kinds are creatures of the DAY and the beach is empty after dusk (${nightN.join('/')} candidates at 0.48, 0.6 and 0.8), which is pbLifeDayW's default branch, the one the crab and the gull both fall through to; the busiest hour, day ${bestN ? bestN.dt : '?'}, raised ${bestN ? bestN.cand : 0} candidates and drew ${bestN ? bestN.drawn : 0}; and zoomed out to 1.0 (${wideN ? wideN.view : '?'} logical px across, 1.6x the ground) it raises ${wideN ? wideN.cand : 0} of the ${wideN ? wideN.cap : 24} — ${wideN ? wideN.crab : '?'} crabs and ${wideN ? wideN.gull : '?'} gulls — leaving only ${wideN ? wideN.cap - wideN.cand : '?'} places for whatever the beach borders, where the Meadow left 11 and the Forest and Dark Forest more. The two lines that do the culling are pinned`,
+            !!scell && probesN >= 7 && capBadN === 0 && !!bestN && bestN.cand > 0 && W.debugPbLifeInfo().cap === 24 &&
+            bestN.crab > 0 && nightN.length === 3 && nightN.every(c => c === 0) &&
+            !!wideN && wideN.drawn === Math.min(wideN.cand, wideN.cap) && wideN.cand > 0 && wideN.cand <= wideN.cap &&
+            wideN.crab > 0 && wideN.gull > 0 &&
+            gameScript.indexOf('  if (d >= 0.5) return 0;                                                    // the rest are creatures of the day') > 0 &&
+            srcN('pbLifeEnsure').indexOf('if (n > PB_LIFE_CAP) { pbLifeLive.sort(pbLifeCmp); n = PB_LIFE_CAP; }') > 0 &&
+            gameScript.indexOf('if (sx < -48 || sx > pbLife_W + 48 || sy < -72 || sy > pbLife_H + 56 || pbLifeNLive >= PB_LIFE_CAND_MAX) return;') > 0]);
+
+          /* ---- SAND 6: blowing sand ------------------------------------
+             The Sand's own wind-borne particle, and the second of only two
+             in S4 (the Meadow's petals are the other). It is gated on the
+             switch, on the weather and on the WIND, and the wind is the
+             interesting one: the spawner wants WIND.s * amp * (0.7 + 0.6 *
+             gust) over 0.42, and WIND.s in a clear sky breathes between
+             0.352 and 0.649 on a 232-second cycle of the world clock. So a
+             single frozen instant proves nothing either way and this gate
+             sweeps a whole cycle, 24 instants ten seconds apart. The finding
+             the slice reports: at Wind motion LOW — which is what every
+             phone defaults to — a clear sky raises NOT ONE streak anywhere
+             in that cycle, because 0.55 * 0.5 * 1.3 is 0.357 and the gate is
+             0.42. Blowing sand is a Full-wind effect on a desktop. */
+          const streakCap = W.debugPbAirInfo().caps.sandStreaks;
+          const sweepN = (mode, kind, on, isNight) => {
+            W.debugSetPb({ biomes: { plains: false, sand: !!on } });
+            W.setSetting('wind', mode);
+            let tot = 0, hits = 0, peak = 0, over = 0;
+            for (let step = 0; step < 24; step++) {
+              const T = FROZN + step * 10000;
+              W.Date.now = () => T;
+              try { W.debugLifeAt(scell[0], scell[1], 0, false); } catch (e) { /* see the note above */ }
+              W.debugSetPlayer({ x: scell[0], y: scell[1] }); W.debugSetCam(scell[0], scell[1]);
+              W.windFrame(T, kind);
+              const b0 = W.debugPbAirInfo().streakSpawns;
+              for (let i = 0; i < 300; i++) {
+                W.pbAirSpawn(scell[0] + (i % 9) - 4, scell[1] + ((i / 9) | 0) % 9 - 4, BN.SAND, !!isNight);
+                const live = W.debugPbAirInfo().sandStreaks;
+                if (live > peak) peak = live;
+                if (live > streakCap) over++;
+              }
+              const sp = W.debugPbAirInfo().streakSpawns - b0;
+              tot += sp; if (sp > 0) hits++;
+            }
+            W.Date.now = () => FROZN;
+            return { tot, hits, peak, over };
+          };
+          let sFull = null, sLow = null, sOff = null, sNoSw = null, sRain = null, sFog = null, partsBefore = -1, partsAfter = -1;
+          if (scell) {
+            nDay0 = nDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), nDay0);
+            W.debugSetPlayer({ x: scell[0], y: scell[1] }); W.debugSetCam(scell[0], scell[1]);
+            /* The whole ambient spawner — butterflies, bugs, motes, leaves,
+               petals, streaks — shares one 160-particle budget, and
+               pbAirSpawn returns at once above PB_AIR_PART_LIMIT 159, so a
+               sweep that starts with the array already full measures the
+               BUDGET and reports it as "no blowing sand".
+
+               The Meadow's petal gate clears it with Reduce motion and 700
+               frames, on the reasoning that the spawner stops and 11 s of
+               world time outlives the longest ambient particle. That was
+               written early in this file, when the array was not yet full.
+               Tried here it does NOT work: 2,200 gates in, the same clear
+               leaves the array holding exactly 160 — the cap — so something
+               above leaves particles the ageing loop never retires, and the
+               clause failed for that reason and not for want of wind. The
+               array is therefore emptied through the hook that really does
+               empty it: debugLifeAt sets particles.length = 0 both on entry
+               and on exit, so with secs = 0 it is a clean "no particles",
+               and partsAfter below is the proof rather than an assumption. */
+            partsBefore = W.debugSettingsInfo().particleCount;
+            try { W.debugLifeAt(scell[0], scell[1], 0, false); } catch (e) { /* the hook is in the list above */ }
+            partsAfter = W.debugSettingsInfo().particleCount;
+            sFull = sweepN('full', 'clear', true, false);
+            sLow = sweepN('low', 'clear', true, false);
+            sOff = sweepN('off', 'clear', true, false);
+            sNoSw = sweepN('full', 'clear', false, false);
+            sRain = sweepN('full', 'rain', true, false);
+            sFog = sweepN('full', 'fog', true, false);
+          }
+          results.push([`Living World S4 Sand: blowing sand streaks off the beach, and off nothing else — swept over a whole 232-second cycle of the wind's own slow breath (24 instants ten seconds apart, 300 spawner calls each, clear sky, midday, the world clock pinned at each instant, each of them from an EMPTY particle array — the gates above leave ${partsBefore} of the spawner's own 159 in it and Reduce motion does not retire them, so debugLifeAt empties it outright, down to ${partsAfter}, before every instant): at Wind motion FULL it raised ${sFull ? sFull.tot : '?'} streaks on ${sFull ? sFull.hits : '?'} of the 24 instants, peaking at ${sFull ? sFull.peak : '?'} alive against the cap of ${streakCap} and never once over it (${sFull ? sFull.over : '?'} over); the same sweep raised NONE with the Sand's switch off (${sNoSw ? sNoSw.tot : '?'}), none in the rain (${sRain ? sRain.tot : '?'}), none in fog (${sFog ? sFog.tot : '?'}) and none with Wind motion Off (${sOff ? sOff.tot : '?'}); and — the finding this slice reports — none at Wind motion LOW either (${sLow ? sLow.tot : '?'} over the whole cycle), because the spawner asks for WIND.s * amp * (0.7 + 0.6 * gust) over 0.42 and a clear sky at half amplitude cannot reach it, so the blowing sand the README's Sand row names never appears on the phone default`,
+            !!scell && partsBefore >= 0 && partsAfter === 0 &&
+            !!sFull && sFull.tot > 0 && sFull.hits > 0 && sFull.over === 0 && sFull.peak <= streakCap &&
+            !!sNoSw && sNoSw.tot === 0 && !!sRain && sRain.tot === 0 && !!sFog && sFog.tot === 0 &&
+            !!sOff && sOff.tot === 0 && !!sLow && sLow.tot === 0 && streakCap === 14 &&
+            gameScript.indexOf('if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
+            gameScript.indexOf('  } else if (b === B.SAND && PIXEL_BIOMES.sand && WIND.kind !== "rain" && WIND.kind !== "fog") {') > 0 &&
+            gameScript.indexOf('    const k = WIND.s * WIND.amp * (0.7 + 0.6 * windGust(tx + 0.5, ty + 0.5));') > 0 &&
+            gameScript.indexOf('    if (k > 0.42 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
+            gameScript.indexOf('const PB_AIR_PETAL_CAP = 16, PB_AIR_STREAK_CAP = 14, PB_AIR_PART_LIMIT = 159;') > 0]);
+
+          /* ---- SAND 7: the frame cost of the Sand layer -----------------
+             The cheapest biome in S4 to measure and the cheapest to draw:
+             there is no forged tree to bake and no light layer at all, so
+             what the switch adds is the ground texture, the baked props and
+             a thin fringe of leaning dune grass. The tree term is zero BY
+             DESIGN here, which is why this clause asserts it is zero rather
+             than asserting it is positive as the other four biomes' do. */
+          let onBakedN = 0, offBakedN = 0, onLiveN = 0, offLiveN = 0, onStN = null, offStN = null;
+          if (scell) {
+            W.Date.now = () => FROZN;
+            W.setSetting('wind', 'full');
+            nDay0 = nDay0 === null ? W.debugSetDayT(0.45) : (W.debugSetDayT(0.45), nDay0);
+            const costN = (on) => {
+              W.debugSetPb({ biomes: { plains: false, forest: false, darkforest: false, sand: on } });
+              W.debugSetPlayer({ x: scell[0], y: scell[1] }); W.debugSetCam(scell[0], scell[1]);
+              framesN(60, 7e6);
+              const a = drawOps; framesN(40, 8e6); const b = drawOps;
+              return (b - a) / 40;
+            };
+            W.pbSprite = function (key, px) { return nStub(px); };
+            W.forgeSprite = function (spec, px) { return nStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return nStub(px); };
+            W.debugSetForge(true);
+            offBakedN = costN(false); offStN = W.debugPbInfo().stats;
+            onBakedN = costN(true); onStN = W.debugPbInfo().stats;
+            W.pbSprite = nBake.pb; W.forgeSprite = nBake.fs; W.creatureSprite = nBake.cs;
+            W.debugSetForge(false);
+            offLiveN = costN(false); onLiveN = costN(true);
+          }
+          const rBakedN = onBakedN / Math.max(1, offBakedN), rLiveN = onLiveN / Math.max(1, offLiveN);
+          const drewTuftsN = onStN ? onStN.tufts : 0, drewTreesN = onStN && offStN ? onStN.trees - offStN.trees : 0,
+                drewPropsN = onStN && offStN ? onStN.props - offStN.props : 0;
+          results.push([`Living World S4 Sand perf: a Sand screen with the pixel biome ON costs no more than 1.15x the same screen with it OFF — ${onBakedN.toFixed(0)} against ${offBakedN.toFixed(0)} canvas operations a frame once the art is baked (x${rBakedN.toFixed(3)}), and ${onLiveN.toFixed(0)} against ${offLiveN.toFixed(0)} in the worst case with the forge off and every drawable falling back to live drawing (x${rLiveN.toFixed(3)}); measured at the Sand cell ${scell ? scell[0] + ',' + scell[1] : '?'} (${scell ? scell[2] : '?'} of 225 tiles Sand, the densest beach on this seed) at day 0.45 on a frozen world clock, and the ON frame really drew the layer: ${drewTuftsN} dune tufts on the last frame and ${drewPropsN} baked ground props over the run against ${offStN ? offStN.tufts : '?'} tufts and no props with the switch OFF. Forged TREES are ${drewTreesN} both ways and that is by design, not a miss — Sand is the one forged biome pbTreeKind gives no tree, so unlike the other four this biome's ON frame has no tree term to show. The frame RATE and the 6 ms bake are run6's, in a real browser.`,
+            !!scell && offBakedN > 500 && offLiveN > 500 && rBakedN <= 1.15 && rLiveN <= 1.15 &&
+            drewTuftsN > 0 && drewPropsN > 0 && drewTreesN === 0 && offStN && offStN.tufts === 0]);
+
+          /* ---- SAND 8: the shipped build is untouched -------------------
+             The switch set the game really boots with — plains true, forest
+             true, sand false — asked over real frames on the densest beach
+             on the map: not one Sand sprite, not one dune tuft, not one
+             crab, not one gull, not one streak of blowing sand.
+
+             `shipTuftsN > 0` is load-bearing and not decoration, exactly as
+             the Forest's and the Dark Forest's parity clauses record: with
+             the tuft pass dead the whole layer draws nothing and "no Sand
+             sprite" would be true for the wrong reason. The pass must be
+             ALIVE and drawing another biome's tufts while drawing none of
+             this one's. */
+          let shipKeysN = null, shipSandKeys = [], shipTuftsN = -1, shipCrab = null, shipGull = null, shipPropsN = -1, shipStreaks = -1;
+          if (scell) {
+            W.Date.now = () => FROZN;
+            W.pbSprite = function (key, px) { if (shipKeysN) shipKeysN.push(key); return nStub(px); };
+            W.forgeSprite = function (spec, px) { return nStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return nStub(px); };
+            W.debugSetForge(true);
+            W.setSetting('wind', 'full');
+            nDay0 = nDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), nDay0);
+            W.debugSetPb({ biomes: { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false } });
+            W.debugSetPlayer({ x: scell[0], y: scell[1] }); W.debugSetCam(scell[0], scell[1]);
+            framesN(60, 7e6);
+            const props0N = W.debugPbInfo().stats.props;
+            const streak0 = W.debugPbAirInfo().streakSpawns;
+            /* The ground cache is dropped here ON PURPOSE, between the
+               warm-up and the capture. A baked prop asks pbSprite for its
+               key exactly once, while its chunk is baking, and debugSetPb
+               above already dropped the cache — so with the capture armed
+               after the warm-up the chunks are long since baked and NO prop
+               key is requested by any biome, which would let this clause
+               pass however badly the prop pass leaked. Mutation-checked:
+               letting pbGroundProps ignore PIXEL_BIOMES entirely was NOT
+               caught before this line went in. Dropping the cache here puts
+               the bake inside the capture window, and shipPropsN below is
+               the proof that props really were baked while it was armed. */
+            W.groundCacheReset();
+            shipKeysN = [];
+            framesN(20, 9e6);
+            const k = shipKeysN.slice(); shipKeysN = null;
+            shipSandKeys = k.filter(s => new RegExp('^tuft\\|[0-7]\\|[0-2]\\|-?[0-2]\\|' + BN.SAND + '$').test(s))
+              .concat(k.filter(s => /^prop\|(shells|driftwood|starfish|pebbles)\|/.test(s)));
+            shipTuftsN = W.debugPbInfo().stats.tufts;        // another biome's tufts: plains and forest ship ON
+            shipPropsN = W.debugPbInfo().stats.props - props0N;
+            /* and the spawner, driven over the beach with the switch off */
+            for (let i = 0; i < 300; i++) W.pbAirSpawn(scell[0] + (i % 9) - 4, scell[1] + ((i / 9) | 0) % 9 - 4, BN.SAND, false);
+            shipStreaks = W.debugPbAirInfo().streakSpawns - streak0;
+            shipCrab = crabP ? W.pbLifeBuild(crabP.cell.cx, crabP.cell.cy, crabP.cell.win, 0, crabP.cell.key) : 0;
+            shipGull = gullP ? W.pbLifeBuild(gullP.cell.cx, gullP.cell.cy, gullP.cell.win, 0, gullP.cell.key) : 0;
+          }
+          results.push([`Living World S4 Sand: the build that ships today is untouched by any of this — 20 frames standing on the densest beach on the map (${scell ? scell[2] : '?'}/225 tiles Sand) with the real switches (plains true, forest true, sand false) at midday in a full wind asked the forge for ${shipSandKeys.length} Sand sprites, raised ${shipStreaks} streaks of blowing sand over 300 spawner calls across the same beach, and planned ${shipCrab === 0 ? 'no' : 'A'} crab and ${shipGull === 0 ? 'no' : 'A'} gull (the ${shipTuftsN} tufts and ${shipPropsN} ground props it did draw belong to the biomes whose switches ship ON — not one of them carries Sand's biome id or any of its four own props, and the ground cache was dropped before the capture was armed so those props really were baked inside the window this clause watches)`,
+            !!scell && shipSandKeys.length === 0 && shipTuftsN > 0 && shipPropsN > 0 && shipStreaks === 0 &&
+            shipCrab === 0 && shipGull === 0 &&
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+        }
+      } catch (e) { results.push(['Living World S4 Sand: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        W.Date.now = nNow;
+        W.pbSprite = nBake.pb; W.forgeSprite = nBake.fs; W.creatureSprite = nBake.cs;
+        try { if (nWind !== null) W.setSetting('wind', nWind); } catch (e) { /* settings were already back */ }
+        try { W.debugSetPb({ biomes: { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false } }); } catch (e) { /* the switches were already back */ }
+        try { if (nForge !== null) W.debugSetForge(!!nForge); } catch (e) { /* the forge was already back */ }
+        try { if (nDay0 !== null) W.debugSetDayT(nDay0); } catch (e) { /* the hour was already back */ }
+        try { if (nRM !== null) W.setSetting('reduceMotion', !!nRM); } catch (e) { /* the setting was already back */ }
+        try { if (nEpoch !== null) W.debugSetDayT(null, nEpoch); } catch (e) { /* the world clock was already back */ }
+        try { if (nPlayer) { W.debugSetPlayer({ x: nPlayer.x, y: nPlayer.y, hp: nPlayer.hp }); W.debugSetCam(nPlayer.x, nPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { if (zoomWasN !== null) W.debugSetZoom(zoomWasN); } catch (e) { /* the zoom was already back */ }
+        try { W.debugSetWeather({ force: nWeather, update: true }); } catch (e) { /* the weather was already back */ }
+        try { if (nSeed !== null) W.debugWorldSeedSet(nSeed); } catch (e) { /* the world was already back */ }
+      }
+    }
+
     let allOk = true;
     for (const [n, ok] of results) { console.log((ok ? 'PASS' : 'FAIL') + ' - ' + n); if (!ok) allOk = false; }
     process.exit(allOk && !caught ? 0 : 1);
