@@ -53,6 +53,134 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2026-12-20 (Living World S4 — SAND, daily slice 7) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.sand` ships **false** and nothing here is in `main`: the beach in
+the game today is exactly main's. Before/after GIFs for the owner are in
+`docs/nightly/sand-*.gif` (day, dusk, night, a wind closeup, the beach's real
+border and an honest border against main as it ships); the full slice report is
+`docs/nightly/7.md`. The owner flips the switch after he has seen them.
+
+**`runehaven.html` is byte-for-byte unchanged by this slice**, and that is the
+headline rather than an omission. Slices 4, 5 and 6 each carried one repair —
+the bee's wing clock, the deer's bolt clock, the crow's wing-beat clock — and
+this one carries none, because **both of the Sand's creatures were already on
+the world clock**. The review found plenty; every actionable item is dead code
+in shared or shipped paths, a tunable number, or a change to how the biome
+moves, and the slice's own instruction is *the texture reads like fabric:
+report, do not redraw.*
+
+What the forged Sand is, with the switch on:
+- **A ribbon, not a field, and almost everything follows from that.** Sand is
+  **4.66%** of the land, it exists only where water is within two tiles
+  (`featureTypeAt` turns inland sand into ROCK), and the **densest 11x11
+  window anywhere within 900 tiles of spawn holds 51 of 121**. Every tool in
+  `debug/` that hunts for a biome asks for more than 100 and so cannot find
+  this one; both `s4cap.js` (which has a `coast` spot that can) and
+  `s4fps.js` (which gained a densest-window fallback) are dealt with in the
+  report.
+- **The cheapest ground in the game and the brightest.** `pbTexGen(B.SAND)`
+  is **four colours** against the Dark Forest's 7, the Plains' 12 and the
+  Forest's and Meadow's 14, mean luminance **199.7** against the Plains'
+  162.2, and it covers only **18.3%** of the tile so `pbTone` and the flat
+  top still read through. Three of its four colours come off `PAL[B.SAND]`
+  `#e6d5a0` through `pbMix` — the best ratio in S4; the fourth, `#f8f0d6`,
+  is a literal, as the Plains' pebbles and the Meadow's flowers are.
+- **It is the only forged ground that is a FIELD rather than a scatter**:
+  every one of the 192x192 art pixels is tested against a travelling ripple
+  phase instead of having marks dropped on it. And **it tiles**, proved not
+  assumed: the phase's linear part leaves remainder 0 across the tile and the
+  wobble on top is `pbTn`, which wraps on both axes — 0 mismatches over 128
+  probes. There is no seam down a long run of beach.
+- **Why it reads like fabric, with the numbers.** The phase advances
+  `(2, 4) / 12` per art pixel, so its period perpendicular to the ripple is
+  **2.68 art px — 1.68 logical px, 26 periods across one 44-px tile top,
+  smaller than a shell prop.** The dark band is 11% of that, **0.29 of a
+  pixel**: at that pitch a ripple *line* cannot exist and what survives
+  quantisation is a stipple of single dark pixels on a fixed diagonal
+  lattice, each very often with a light pixel beside it — a 16.5% luminance
+  step repeating every 1.68 px. The wobble makes it worse, not better: at
+  `* 22` it is **1.83 full periods** of jitter, so crests are displaced past
+  their neighbours rather than bent. And the Sand branch is the **only**
+  forged ground that never calls `patch()`, so there is no structure at all
+  above the ripple pitch — which is why there are no "dune lines" either.
+- **Dune grass that knows where the dunes are.** `pbTuftPlan` gives Sand the
+  DUNEGRASS kind and no other kind ever, and asks for `hash > 0.55` beside a
+  grass biome against `hash > 0.95` away from one. Measured: **0.434 tufts a
+  tile at the grass edge against 0.036 on the open beach, a factor of 12** —
+  the sharpest spatial rule in S4, because the others sort tufts by kind and
+  this one decides whether a tuft exists. It also **fits its box**: 8.48
+  against `PB_TUFT_BOX`'s +/-9 over the three real variants, where the
+  Forest's fern reaches 10.31 and is clipped.
+- **No tree at all.** `pbTreeKind` returns `null` for Sand over 2,000 hashes
+  spanning its whole domain, so the README Sand row's "palm-like coast trees"
+  and "beach boulders" do not exist. Reported, never invented.
+- **Two creatures, which no other biome has**: the CRAB on the ground, three
+  forged frames, scuttling **sideways** along world `(+1, -1)` which is
+  straight along the screen; and the GULL in the air off `pbLifeWingGrid`.
+  Both are of the DAY — the beach is empty after dusk — and **the beach is
+  the most crowded ambient screen in S4**: at zoom 1.0 it raises **22 of the
+  module's 24**, leaving two places for whatever it borders, where the Meadow
+  left eleven.
+- **Blowing sand**, the second of S4's only two wind-borne particles. Swept
+  over a whole 232 s cycle of the wind's breath: **182 streaks at Full on 13
+  of 24 instants**, never over the cap of 14, and **none at Low, in rain, in
+  fog, at Off or with the switch off**.
+- **Cost.** Real frames per second at the Sand spot, interleaved on/off in
+  one session: **x0.967 at zoom 1.0 and x1.009 at the 1.6x default**, limit
+  1.15. In deterministic canvas operations (run4): x1.002 baked and x1.000
+  with the forge off. The cheapest of the five biomes, and structurally so —
+  there is no tree to replace and no light layer, so it adds 24 leaning tufts
+  and a pattern fill and takes nothing away. A warm ground chunk bakes in
+  1.14 ms (1.50 worst); the first, cold chunk, which also generates the whole
+  texture (3.10 ms of it), took **4.30 ms** against the 6 ms budget — inside
+  it, where the Dark Forest's 8.50 was not.
+- **Known problems, none fixed in this slice** (all measured in
+  `docs/nightly/7.md`): **blowing sand never appears at Wind motion Low**,
+  the phone default — the gate wants 0.42 and a clear sky at half amplitude
+  reaches 0.3575, with no escape hatch because **a beach never has weather**
+  (`weatherTypeFor` returns `"clear"` for `B.SAND` on every roll), ash
+  reaches only 0.390 and the one strength that does clear it, snow's 0.4875,
+  falls on ROCK and PEAK alone. **The ripples never turn with the wind** and
+  their crests run **exactly along the world -y axis** on every beach on
+  every seed, while the streaks travel along `WIND.dx/dy`, so for about half
+  the wind's drift the sand blows *along* the crests instead of across them.
+  **A gull's altitude drops 2.800 px in one frame** at the end of every flap
+  burst, once every 8.5 s, and its shadow jumps with it. **A sand streak
+  ignores the ground under it** — its `z` is absolute and never re-based on
+  `groundZ`, and it covers 3-8 tiles in its life off a beach at most five
+  wide, so it ends up floating over the sea or buried in a slope. **The
+  crab's facing is planned, stored, loaded and then discarded** (the stepper
+  passes a literal `1`, and `flip = false` would stop it mirroring anyway).
+  **`pbTuftDraw`'s `b === B.SAND ? pbTuftColors(B.PLAINS)` arm is 100% dead**
+  — the dune-grass branch is all literals, which makes dune grass the one
+  tuft whose tones are not derived from `PAL[b]`, and leaves its gust-band
+  sheen flat at the extreme lean where every other grass brightens. **The
+  claw wave is one art pixel.** **Blowing sand blows at night** although the
+  README says days. And **four guards on this biome cannot fail**:
+  `arenaFloorAt` returns 0 for every non-PLAINS biome, and `pbGroundProps`
+  duplicates its only call site's switch — both halves proved by mutations
+  that leaked nothing when either was removed alone.
+- **Gates.** run4 2221 -> **2229 PASS / 0 FAIL**, run6 31 -> **33 PASS / 0
+  FAIL**, run3 and run5 clean (1366 coverage draws). **14 of 18 mutations
+  caught**, and the four misses are each explained in the report rather than
+  papered over: one mutated a bake-time cost the per-frame clause cannot see
+  by design (its per-frame equivalent IS caught), and two removed one half
+  each of a doubly-guarded switch (removing both IS caught). Two clauses were
+  strengthened, never relaxed. **Gate integrity:** counts only rose, no gate
+  silenced, no threshold moved; the seven deleted lines in `git diff --
+  debug/` are comment prose in one block, checked to contain no part of any
+  assertion.
+- **A correction to slice 6.** That slice recorded run4's S2 emote clause as
+  reproducible, three runs out of three. Tonight's baseline on this branch,
+  taken before a line was written, was **2221 PASS / 0 FAIL** — it passed,
+  and passed in all four full runs. It is flaky, not reproducible. A fourth
+  flaky clause turned up too, `v58 C/D`, red once and green otherwise.
+- Do not reintroduce: a Sand tuft keyed without its biome (its key is the
+  only thing separating it, since its colours are literals); a forged tree on
+  sand; a ripple phase whose period does not divide the 192-px tile; an
+  ambient frame picked from `pbLife_T` instead of the world clock; changing
+  where the Sand's tufts or props stand.
+
 ### 2026-12-15 (Living World S4 — DARK FOREST, daily slice 6) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.darkforest` ships **false** and nothing here is in `main`: the
 Dark Forest in the game today is exactly main's. Before/after GIFs for the

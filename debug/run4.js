@@ -18370,13 +18370,20 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              switch, on the weather and on the WIND, and the wind is the
              interesting one: the spawner wants WIND.s * amp * (0.7 + 0.6 *
              gust) over 0.42, and WIND.s in a clear sky breathes between
-             0.352 and 0.649 on a 232-second cycle of the world clock. So a
-             single frozen instant proves nothing either way and this gate
-             sweeps a whole cycle, 24 instants ten seconds apart. The finding
-             the slice reports: at Wind motion LOW — which is what every
-             phone defaults to — a clear sky raises NOT ONE streak anywhere
-             in that cycle, because 0.55 * 0.5 * 1.3 is 0.357 and the gate is
-             0.42. Blowing sand is a Full-wind effect on a desktop. */
+             0.352 and 0.550 on a 232-second cycle of the world clock
+             (0.82 + 0.18 = 1.00, so the multiplier tops out at 1 — this
+             comment said 0.649 when it was written, which the slice's
+             fresh-context review caught and a sweep of the whole cycle
+             confirmed). So a single frozen instant proves nothing either way
+             and this gate sweeps a whole cycle, 24 instants ten seconds
+             apart. The finding the slice reports: at Wind motion LOW — what
+             every phone defaults to — a clear sky raises NOT ONE streak
+             anywhere in that cycle, because 0.550 * 0.5 * 1.3 is 0.3575 and
+             the gate is 0.42. And there is no escape hatch: a beach never
+             has weather (weatherTypeFor returns "clear" for B.SAND on every
+             roll), ash would reach only 0.390, and the one strength that
+             does clear the gate at Low, snow's 0.4875, falls on ROCK and
+             PEAK alone. Blowing sand is a Full-wind effect on a desktop. */
           const streakCap = W.debugPbAirInfo().caps.sandStreaks;
           const sweepN = (mode, kind, on, isNight) => {
             W.debugSetPb({ biomes: { plains: false, sand: !!on } });
