@@ -22586,6 +22586,10 @@ function debugPbInfo() {
   return { PIXEL_BIOMES: Object.assign({}, PIXEL_BIOMES), WIND: Object.assign({}, WIND), stats: Object.assign({}, pbStats),
            WIND_GUST_LEN, WIND_GUST_SPEED, WIND_WEATHER: Object.assign({}, WIND_WEATHER), WIND_AMP: Object.assign({}, WIND_AMP),
            PB_TEX, PB_TREE_STIFF, PB_LEAN_GAIN, PB_FORCE_PER_FRAME, tuftLists: pbTuftLists.size, texCached: pbTexCache.size,
+           /* slice 7b: the Sand's ripple divisor and the direction this world picked,
+              so a gate can measure the pitch off the code instead of quoting a number
+              back to itself — a mutation of the divisor alone used to slip past. */
+           PB_SAND_RIP_D, PB_SAND_RIP_V: PB_SAND_RIP_V.map(v => v.slice()), sandRipple: pbSandRipple(),
            forgeCacheSize: forgeCache.size, forgeCachePx, FORGE_CACHE_MAX, FORGE_CACHE_PX, FORGE_ON, PB_TEX_ON, pbForgeOk,
            PB_BAKES_PER_FRAME, PB_MS_PER_FRAME, PB_TREE_BAKES_PER_FRAME, PB_TREE_MS_PER_FRAME };
 }
@@ -24294,6 +24298,10 @@ function debugPbAirInfo() {
     foamSE: st.foamSE, foamNW: st.foamNW, wetBands: st.wet, glints: st.glints, glintCandidates: st.glintCands,
     dapples: st.dapples, shafts: st.shafts, mistPuffs: st.mist, glowShrooms: st.glow, glowLights: st.lights,
     petals: pbAirCount("petal"), sandStreaks: pbAirCount("sandstreak"), petalSpawns: st.petalSpawns, streakSpawns: st.streakSpawns,
+    /* slice 7b step 2: every live streak's spawn offset and how far it really
+       sits above the ground under it, so a gate can prove the streak is BORN
+       on the ground and not only corrected on its first step. */
+    streakZ: particles.filter(p => p.kind === "sandstreak").map(p => ({ zo: p.zo, dz: +(p.z - groundZ(p.x, p.y)).toFixed(6) })),
     caps: { glints: PB_AIR_GLINT_CAP, dapples: PB_AIR_DAPPLE_CAP, shafts: PB_AIR_SHAFT_CAP, mist: PB_AIR_MIST_CAP, glow: PB_AIR_GLOW_CAP, petals: PB_AIR_PETAL_CAP, sandStreaks: PB_AIR_STREAK_CAP },
     tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, now: pbAirTide(0, 0, 0) },
     ms: { last: +st.ms.toFixed(3), avg: +st.msAvg.toFixed(3), max: +st.msMax.toFixed(3) },

@@ -18246,11 +18246,12 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           /* slice 7b: the phase tiles when the linear part advances a whole
              number of periods over the 192-art-px tile, for EVERY direction
              the world can pick, not just the one it picked here. */
-          const ripCands = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];
+          const ripDiv = W.debugPbInfo().PB_SAND_RIP_D;
+          const ripCands = W.debugPbInfo().PB_SAND_RIP_V;
           const ripHere = W.pbSandRipple();
           let linRem = 0;
-          for (const v of ripCands) linRem += Math.abs((192 * v[0]) % 32) + Math.abs((192 * v[1]) % 32);
-          linRem += Math.abs((192 * ripHere[0]) % 32) + Math.abs((192 * ripHere[1]) % 32);
+          for (const v of ripCands) linRem += Math.abs((192 * v[0]) % ripDiv) + Math.abs((192 * v[1]) % ripDiv);
+          linRem += Math.abs((192 * ripHere[0]) % ripDiv) + Math.abs((192 * ripHere[1]) % ripDiv);
           const nTc = W.pbTuftColors(BN.SAND), pTcN = W.pbTuftColors(BN.PLAINS);
           const toneBadN = ['dk', 'md', 'lt', 'tip'].filter(k => nTc[k] === pTcN[k]);
           const sandBranch = (gameScript.match(/\} else if \(b === B\.SAND\) \{[\s\S]*?\} else if \(b === B\.SHALLOW/) || [''])[0];
@@ -18614,7 +18615,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         const qHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugSetDayT', 'debugWorldSeedSet', 'debugSetPlayer',
           'debugSetCam', 'debugSettingsInfo', 'setSetting', 'biomeAt', 'pbTexGen', 'pbLifeBuild', 'pbAirSpawn', 'pbTn',
           'windFrame', 'hash2', 'debugSetWeather', 'debugWeatherInfo', 'groundZ', 'heightAt', 'pbAirStep', 'pbLifeStepGull',
-          'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple', 'pbDrawAirLight', 'pbFrameStart', 'nightAlpha', 'debugSetZoom'];
+          'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple', 'pbDrawAirLight', 'pbFrameStart', 'nightAlpha', 'debugSetZoom', 'arenaFloorAt'];
         const qMissing = qHooks.filter(k => typeof W[k] !== 'function');
         if (qMissing.length) {
           results.push([`Living World S4 slice 7b: the hooks exist (missing: ${qMissing.join(', ')})`, false]);
@@ -18641,6 +18642,27 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             if (first.indexOf('{') >= 0 && bal(first) === 0) return first;
             return gameScript.slice(i, gameScript.indexOf('\n}', i) + 2);
           };
+
+          /* The beach this block stands on. Sand is a ribbon, never a field —
+             the densest 15x15 window on this seed holds well under half its
+             tiles — so the threshold is the Sand block's own 60, not the 180+
+             the grass biomes are scanned with. */
+          let scellQ = null;
+          for (let r = 0; r < 9000 && !scellQ; r++) {
+            const tx = 60 + (r * 71) % (NQ - 120), ty = 60 + (r * 131) % (NQ - 120);
+            let n = 0;
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (W.biomeAt(tx + dx, ty + dy) === BQ.SAND) n++;
+            if (n >= 60) scellQ = [tx, ty, n];
+          }
+          /* And a RAISED beach tile, which the spawn half below needs: on a
+             tile at ground level an absolute spawn z and a ground-relative one
+             are the same number, so a flat beach cannot tell them apart. 30.1%
+             of this world's 334,206 Sand tiles stand above it, to height 2. */
+          let sUpQ = null;
+          for (let r = 0; r < 200000 && !sUpQ; r++) {
+            const tx = 12 + (r * 37) % (NQ - 24), ty = 12 + (r * 53) % (NQ - 24);
+            if (W.biomeAt(tx, ty) === BQ.SAND && W.heightAt(tx, ty) > 0 && !W.arenaFloorAt(tx, ty, BQ.SAND)) sUpQ = [tx, ty, W.heightAt(tx, ty)];
+          }
 
           /* ---- 7b-1: the gull's altitude never snaps again --------------
              7.md R1, measured: `alt = ... + (flap ? cyc * 2 : 0)` ramped the
@@ -18741,8 +18763,37 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             zSpan = zHi - zLo;
             zTiles = seenT.size;
           }
-          results.push([`Living World S4 slice 7b (owner answer 9): a sand STREAK rides the ground under it — walked for 60 real pbAirStep frames at 5.2 tiles a second across ${zTiles} tiles whose ground really steps (a ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px span of groundZ at tile ${zPair ? zPair[0] + ',' + zPair[1] : '?'}), its z equalled groundZ at its CURRENT tile plus the offset it was spawned with on every single step (${zOff} off), and really followed the ground rather than sitting still (${zMoves} of 60 steps moved it, over a ${zSpan.toFixed(0)} px band). Before tonight z was absolute and pbAirStep advanced x and y and nothing else, so a streak that left the beach — which most of them do, 3-8 tiles of travel off a ribbon at most five wide — floated about 16 px over the sea or was drawn about 14 px inside the slope it crossed (7.md R2). The spawn offset is unchanged; only the datum under it moves`,
+          /* And the SPAWN, through the real pbAirSpawn rather than a particle
+             this gate built itself: a streak has to START on the ground too,
+             or the step above would merely be correcting a wrong birth. A
+             mutation that put the spawn back to an absolute z slipped past
+             this clause until it called the spawner for real. */
+          let zSpawnN = 0, zSpawnBad = 0, zSpawnOff = [];
+          {
+            const beach = sUpQ;
+            if (beach) {
+              W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
+              W.setSetting('wind', 'full');
+              const nowWasQ = W.Date.now;
+              for (let step = 0; step < 24 && zSpawnN < 40; step++) {
+                const T = 1e9 + step * 10000;
+                W.Date.now = () => T;
+                W.windFrame(T, 'clear');
+                W.debugSetPlayer({ x: beach[0], y: beach[1] }); W.debugSetCam(beach[0], beach[1]);
+                for (let i = 0; i < 300 && zSpawnN < 40; i++) W.pbAirSpawn(beach[0], beach[1], BQ.SAND, false);
+                for (const zz of (W.debugPbAirInfo().streakZ || [])) {
+                  if (zSpawnN >= 40) break;
+                  zSpawnN++;
+                  if (!(zz.zo >= 0.6 && zz.zo <= 2.8) || Math.abs(zz.dz - zz.zo) > 1e-6) zSpawnBad++;
+                  if (zSpawnOff.length < 3) zSpawnOff.push(+zz.dz.toFixed(3));
+                }
+              }
+              W.Date.now = nowWasQ;
+            }
+          }
+          results.push([`Living World S4 slice 7b (owner answer 9): a sand STREAK rides the ground under it — walked for 60 real pbAirStep frames at 5.2 tiles a second across ${zTiles} tiles whose ground really steps (a ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px span of groundZ at tile ${zPair ? zPair[0] + ',' + zPair[1] : '?'}), its z equalled groundZ at its CURRENT tile plus the offset it was spawned with on every single step (${zOff} off), and really followed the ground rather than sitting still (${zMoves} of 60 steps moved it, over a ${zSpan.toFixed(0)} px band). Before tonight z was absolute and pbAirStep advanced x and y and nothing else, so a streak that left the beach — which most of them do, 3-8 tiles of travel off a ribbon at most five wide — floated about 16 px over the sea or was drawn about 14 px inside the slope it crossed (7.md R2). And it is BORN on the ground too, through the real spawner and not a particle this gate built, and on a beach tile that stands ABOVE ground level (${sUpQ ? sUpQ[0] + ',' + sUpQ[1] : '?'}, height ${sUpQ ? sUpQ[2] : '?'}) — which is the half that matters, because on a tile at height 0 an absolute spawn z and a ground-relative one are the same number and a flat beach cannot tell them apart: ${zSpawnN} streaks raised by pbAirSpawn there all carry an offset in the spawn range 0.6-2.8 above groundZ at their own tile (${zSpawnBad} off; the first few measured ${zSpawnOff.join(', ')} px above the ground). The spawn offset is unchanged; only the datum under it moves`,
             !!zPair && zOff === 0 && zMoves > 0 && zTiles > 1 && zSpan >= 16 &&
+            !!sUpQ && sUpQ[2] > 0 && zSpawnN > 0 && zSpawnBad === 0 &&
             gameScript.indexOf('    p.z = groundZ(p.x, p.y) + (p.zo || 0);') > 0 &&
             gameScript.indexOf('const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;') > 0 &&
             gameScript.indexOf('particles.push({ x: sx0, y: sy0, z: groundZ(sx0, sy0) + szo, zo: szo,') > 0]);
@@ -18776,12 +18827,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              slice made and reports: eight vectors are four crest
              orientations, so a crest can sit up to 26.57 deg off square to
              the wind. */
-          const ripC = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];
+          /* The divisor and the candidate set are read OFF THE CODE through
+             debugPbInfo, never quoted here: a gate that writes 32 into its own
+             arithmetic and then asserts the answer is 7.16 is agreeing with
+             itself, and a mutation of the divisor alone slipped past exactly
+             that shape while this clause was being written. */
+          const ripD = W.debugPbInfo().PB_SAND_RIP_D;
+          const ripC = W.debugPbInfo().PB_SAND_RIP_V;
           let ripTile = 0, ripLen = 0, ripPitch = [];
           for (const v of ripC) {
-            if ((192 * v[0]) % 32 !== 0 || (192 * v[1]) % 32 !== 0) ripTile++;
+            if ((192 * v[0]) % ripD !== 0 || (192 * v[1]) % ripD !== 0) ripTile++;
             if (Math.abs(Math.hypot(v[0], v[1]) - Math.sqrt(20)) > 1e-12) ripLen++;
-            ripPitch.push(+(32 / Math.hypot(v[0], v[1])).toFixed(4));
+            ripPitch.push(+(ripD / Math.hypot(v[0], v[1])).toFixed(4));
           }
           const ripSame = ripPitch.every(q => Math.abs(q - ripPitch[0]) < 1e-9);
           const ripSeeds = [123456789, 7, 99, 4242, 555, 8080, 20261221, 31337];
@@ -18809,10 +18866,10 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             ripSrc.indexOf('Math.random') < 0 && ripSrc.indexOf('WIND.') < 0 &&
             ripSrc.indexOf('pbLife_T') < 0 && ripSrc.indexOf('worldEpoch') < 0 &&
             ripSrc.indexOf('hash2(worldSeed | 0, 17, 9931)') > 0;
-          results.push([`Living World S4 slice 7b (owner answers 7 and 8): the beach's ripples are FURTHER APART and they are this WORLD's — the phase divisor is 32 against the 12 that made the texture read like fabric, so the period is ${ripPitch[0].toFixed(4)} art px (${(ripPitch[0] * 0.625).toFixed(3)} logical, about five across a 44-px tile top) against the old 2.68 art px / 1.68 logical that could not hold a line through quantisation, and the trough band stays at the owner's 0.11; the direction is picked once per world by pbSandRipple from the same base angle windFrame itself starts from and NOTHING that moves (${ripPure} — no clock, no Math.random, no live WIND read), so it is still baked in the ground chunk cache and never redrawn per frame; over ${ripSeeds.length} seeds it is stable on re-asking every time (${ripStable}/${ripSeeds.length}) and really varies — ${ripSeen.size} distinct directions (${ripRows.join(' | ')}) and ${ripTexDiff} distinct textures to go with them; it TILES for every one of the eight candidates and not just this seed's (${ripTile} failures, remainder is zero by construction since 192 * 4 and 192 * 2 are both whole multiples of 32), and all eight are length sqrt(20) (${ripLen} off) so the pitch the owner approved is identical on every seed (${ripSame}) and only the angle moves. The cost of that, reported not hidden: eight vectors are four crest orientations, so a crest can sit up to 26.57 deg off square to the wind — a finer set is a design question and is left to the owner`,
+          results.push([`Living World S4 slice 7b (owner answers 7 and 8): the beach's ripples are FURTHER APART and they are this WORLD's — the phase divisor the code really carries is ${ripD} against the 12 that made the texture read like fabric, so the period is ${ripPitch[0].toFixed(4)} art px (${(ripPitch[0] * 0.625).toFixed(3)} logical, about five across a 44-px tile top) against the old 2.68 art px / 1.68 logical that could not hold a line through quantisation, and the trough band stays at the owner's 0.11; the direction is picked once per world by pbSandRipple from the same base angle windFrame itself starts from and NOTHING that moves (${ripPure} — no clock, no Math.random, no live WIND read), so it is still baked in the ground chunk cache and never redrawn per frame; over ${ripSeeds.length} seeds it is stable on re-asking every time (${ripStable}/${ripSeeds.length}) and really varies — ${ripSeen.size} distinct directions (${ripRows.join(' | ')}) and ${ripTexDiff} distinct textures to go with them; it TILES for every one of the eight candidates and not just this seed's (${ripTile} failures, remainder is zero by construction since 192 * 4 and 192 * 2 are both whole multiples of 32), and all eight are length sqrt(20) (${ripLen} off) so the pitch the owner approved is identical on every seed (${ripSame}) and only the angle moves. The cost of that, reported not hidden: eight vectors are four crest orientations, so a crest can sit up to 26.57 deg off square to the wind — a finer set is a design question and is left to the owner`,
             ripTile === 0 && ripLen === 0 && ripSame && ripPure &&
             ripStable === ripSeeds.length && ripSeen.size >= 3 && ripTexDiff >= 3 &&
-            Math.abs(ripPitch[0] - 7.1554) < 0.01 &&
+            ripD === 32 && ripC.length === 8 && Math.abs(ripPitch[0] - 7.1554) < 0.01 &&
             gameScript.indexOf('const PB_SAND_RIP_V = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];') > 0 &&
             gameScript.indexOf('const rip = pbSandRipple(), rvx = rip[0], rvy = rip[1];') > 0 &&
             gameScript.indexOf('if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);') > 0 &&
@@ -18865,11 +18922,14 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              centre. 600 s is chosen so the two frames share an identical
              dayT — so `thick`, every alpha and every level bucket are the
              same — while the mist's own clock advances 6.25 of its 96-second
-             cycles, which is what re-rolls a bank. At night there are no
-             shafts (the Forest is off) and no dapple (it goes out after
-             dark), and the glow mushrooms' ellipses are at fixed radii and
-             fixed positions with only their alpha breathing, so every
-             DIFFERENCE in this record belongs to the mist.
+             cycles, which is what re-rolls a bank. At night and with only
+             this switch on, every ellipse in the record belongs to the mist
+             and the clause proves that rather than assuming it: there are no
+             shafts (the Forest is off), no dapple (it goes out after dark),
+             and the count comes out at exactly four per puff, which is the
+             four flat rings the mist draws for its soft edge. Measured
+             standalone before this clause was written: 18 puffs, 72
+             ellipses, nothing else in the pass.
 
              Three claims. At Off the two frames are byte-identical and the
              mist is still THERE — the owner asked for it to stop, not to
@@ -18891,6 +18951,17 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: true, sand: false, coast: false } });
             const VQ = W.debugSetZoom(1.6);
             const VW = (VQ && VQ.viewW) || 1280, VH = (VQ && VQ.viewH) || 720;
+            /* The clock is pinned FIRST and the hour is set from it ONCE, not
+               per sample. debugSetDayT works by moving worldEpoch, and dayT
+               and the air module's own tS are both read off the same
+               (Date.now - worldEpoch) — so re-pinning the hour at each sample
+               would pin tS with it and the two frames would be the same
+               instant, which is exactly the trap this clause walked into on
+               its first run. Setting the epoch once at T0 and stepping by
+               DAY_LENGTH gives the one thing that is wanted: an identical
+               dayT with 600 seconds of air clock in between. */
+            const T0q = 2e9;
+            W.Date.now = () => T0q;
             qDay0 = qDay0 === null ? W.debugSetDayT(0.75) : (W.debugSetDayT(0.75), qDay0);
             const airAt = (T, mode, rm) => {
               W.setSetting('wind', mode);
@@ -18908,7 +18979,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                        dayT: A.frame.dayT, na: W.nightAlpha(A.frame.dayT), ell: tr.length,
                        sig: tr.map(a => a.map(q => (+q).toFixed(3)).join(',')).sort().join(';') };
             };
-            const T0 = 2e9;
+            const T0 = T0q;
             mOffA = airAt(T0, 'off', false);
             mOffB = airAt(T0 + 600000, 'off', false);
             mFullA = airAt(T0, 'full', false);
@@ -18920,9 +18991,10 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const mFroze = !!mOffA && !!mOffB && mOffA.sig === mOffB.sig;
           const mMoved = !!mFullA && !!mFullB && mFullA.sig !== mFullB.sig;
           const mRmFroze = !!mRmA && !!mRmB && mRmA.sig === mRmB.sig;
-          results.push([`Living World S4 slice 7b (owner answer 2a): the Dark Forest's ground MIST stops at Wind motion Off — two real pbDrawAirLight frames exactly one world-day apart (600 s, so both share dayT ${mOffA ? mOffA.dayT.toFixed(4) : '?'} at nightAlpha ${mOffA ? mOffA.na.toFixed(2) : '?'} and every alpha and level bucket with it, while the mist's own 96-second bank clock advances 6.25 cycles) at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}, ${kq ? kq[2] : '?'} of 225 tiles), with only this biome's switch on so there are no shafts (${mOffA ? mOffA.shafts : '?'}) and no dapple after dark (${mOffA ? mOffA.dap : '?'}) and the only other ellipses in the pass are the glow mushrooms', whose centres and radii do not move: at OFF the two frames place every one of their ${mOffA ? mOffA.ell : '?'} ellipses identically (${mFroze}) and the mist is still THERE, ${mOffA ? mOffA.mist : '?'} puffs — the owner asked for it to stop, not to vanish; at FULL the same pair differs (${mMoved}, ${mFullA ? mFullA.ell : '?'} against ${mFullB ? mFullB.ell : '?'} ellipses and ${mFullA ? mFullA.mist : '?'} against ${mFullB ? mFullB.mist : '?'} puffs), which is what makes the Off comparison mean anything; and Reduce motion still freezes it exactly as it did before tonight (${mRmFroze}). Before tonight Off left the drift at the 0.05 base, 53% of Full rather than zero, and kept re-rolling every puff on the bank cycle (6.md). The tide, the Forest's dapple and its light shafts are deliberately NOT touched by this: the same owner answer keeps them moving at Off`,
+          results.push([`Living World S4 slice 7b (owner answer 2a): the Dark Forest's ground MIST stops at Wind motion Off — two real pbDrawAirLight frames exactly one world-day apart (600 s, so both share dayT ${mOffA ? mOffA.dayT.toFixed(4) : '?'} at nightAlpha ${mOffA ? mOffA.na.toFixed(2) : '?'} and every alpha and level bucket with it, while the mist's own 96-second bank clock advances 6.25 cycles) at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}, ${kq ? kq[2] : '?'} of 225 tiles), with only this biome's switch on so there are no shafts (${mOffA ? mOffA.shafts : '?'}) and no dapple after dark (${mOffA ? mOffA.dap : '?'}) and the only other ellipses in the pass are the glow mushrooms', whose centres and radii do not move: at OFF the two frames place every one of their ${mOffA ? mOffA.ell : '?'} ellipses identically (${mFroze}) — and those ellipses are the mist and nothing else, exactly four rings for each of its ${mOffA ? mOffA.mist : '?'} puffs — and the mist is still THERE — the owner asked for it to stop, not to vanish; at FULL the same pair differs (${mMoved}, ${mFullA ? mFullA.ell : '?'} against ${mFullB ? mFullB.ell : '?'} ellipses and ${mFullA ? mFullA.mist : '?'} against ${mFullB ? mFullB.mist : '?'} puffs), which is what makes the Off comparison mean anything; and Reduce motion still freezes it exactly as it did before tonight (${mRmFroze}). Before tonight Off left the drift at the 0.05 base, 53% of Full rather than zero, and kept re-rolling every puff on the bank cycle (6.md). The tide, the Forest's dapple and its light shafts are deliberately NOT touched by this: the same owner answer keeps them moving at Off`,
             !!kq && mFroze && mMoved && mRmFroze &&
             !!mOffA && mOffA.mist > 0 && mOffB.mist > 0 && mOffA.ell > 0 &&
+            mOffA.ell === mOffA.mist * 4 && mOffB.ell === mOffB.mist * 4 &&
             mOffA.shafts === 0 && mOffA.dap === 0 && mOffA.na >= 0.6 &&
             Math.abs(mOffA.dayT - mOffB.dayT) < 1e-6 &&
             gameScript.indexOf('const frz = still || !WIND.amp;') > 0 &&
