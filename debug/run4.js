@@ -18097,7 +18097,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       try {
         const nHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugPbLifeInfo', 'debugSetDayT', 'debugWorldSeedSet',
           'debugSetPlayer', 'debugSetCam', 'debugSetForge', 'debugForgeInfo', 'debugSettingsInfo', 'setSetting', 'biomeAt',
-          'pbTuftSprite', 'pbTreeSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors', 'pbTuftPlan', 'pbTreeKind',
+          'pbTuftSprite', 'pbTreeSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors', 'pbTuftPlan', 'pbTreeKind', 'pbSandRipple',
           'pbTreeSize', 'pbLifeBuild', 'pbLifeFits', 'pbAirSpawn', 'pbTn', 'windFrame', 'pbSprite', 'forgeSprite',
           'creatureSprite', 'hash2', 'pbFrameStart', 'featureTypeAt', 'debugSetZoom', 'nightAlpha', 'debugSetWeather', 'debugWeatherInfo', 'debugLifeAt', 'groundCacheReset'];
         const nMissing = nHooks.filter(k => typeof W[k] !== 'function');
@@ -18205,11 +18205,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              construction, so there is no seam down a run of beach. Second it
              is SPARSE: the ripples and specks cover under a fifth of the
              tile, which is why the flat top and pbTone still read through.
-             What it does NOT do is turn with the wind — the phase vector is
-             the constant (2, 4) and no part of this branch reads WIND — so
-             the README's "ripples that shift direction with the wind" is not
-             what ships, and the slice reports it rather than redrawing the
-             texture the slice itself says not to redraw. */
+             UPDATED BY SLICE 7b, and the reason is the owner's: this clause
+             used to end "what it does NOT do is turn with the wind — the
+             phase vector is the constant (2, 4)", which was true of the code
+             slice 7 measured and is no longer true of the code. The owner
+             read 7.md and asked for both numbers to move (answers 7 and 8):
+             the divisor is 32, not 12, and the vector is chosen once per
+             world from the wind's own base angle. So the claim is REPLACED
+             by a stronger one rather than dropped — the tiling is proved for
+             the vector this world really chose AND for every one of the
+             eight candidates, and the branch is still proved to read no LIVE
+             wind, which is what keeps the texture inside the ground chunk
+             cache. The direction itself is clause 7b-3/4's. */
           const nTexA = W.pbTexGen(BN.SAND), nTexB = W.pbTexGen(BN.SAND);
           let nTexSame = nTexA.length === nTexB.length;
           for (let i = 0; nTexSame && i < nTexA.length; i++) if (nTexA[i] !== nTexB[i]) nTexSame = false;
@@ -18228,19 +18235,27 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             if (Math.abs(W.pbTn(0, y, 48, 81) - W.pbTn(192, y, 48, 81)) > 1e-12) seamBad++;
             if (Math.abs(W.pbTn(y, 0, 48, 81) - W.pbTn(y, 192, 48, 81)) > 1e-12) seamBad++;
           }
-          const linRem = ((192 * 2) % 12) + ((192 * 4) % 12);
+          /* slice 7b: the phase tiles when the linear part advances a whole
+             number of periods over the 192-art-px tile, for EVERY direction
+             the world can pick, not just the one it picked here. */
+          const ripCands = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];
+          const ripHere = W.pbSandRipple();
+          let linRem = 0;
+          for (const v of ripCands) linRem += Math.abs((192 * v[0]) % 32) + Math.abs((192 * v[1]) % 32);
+          linRem += Math.abs((192 * ripHere[0]) % 32) + Math.abs((192 * ripHere[1]) % 32);
           const nTc = W.pbTuftColors(BN.SAND), pTcN = W.pbTuftColors(BN.PLAINS);
           const toneBadN = ['dk', 'md', 'lt', 'tip'].filter(k => nTc[k] === pTcN[k]);
           const sandBranch = (gameScript.match(/\} else if \(b === B\.SAND\) \{[\s\S]*?\} else if \(b === B\.SHALLOW/) || [''])[0];
           const noWindInTex = sandBranch.length > 50 && sandBranch.indexOf('WIND') < 0;
-          results.push([`Living World S4 Sand forge: the beach is a field of wind ripples that TILES, derived from the locked palette hue and inside the colour cap — the ${Math.sqrt(nTexA.length / 4) | 0}-art-px texture is ${nTexCols.size} colours of the ${MAXCN} allowed (the cheapest ground in the game: the Dark Forest's is 7, the Plains' 12, the Forest's and Meadow's 14), byte-identical when built twice (${nTexSame ? 'identical' : 'DRIFTED'}) and neither the Plains' (${nIsPlains ? 'IDENTICAL' : 'its own'}) nor the Dark Forest's (${nIsDark ? 'IDENTICAL' : 'its own'}); it is the BRIGHTEST ground in S4 at mean luminance ${nLum.toFixed(1)} against the Plains' ${pLumN.toFixed(1)}, and the SPARSEST, covering ${nOpaque} of the ${nTexA.length / 4} art pixels (${(100 * nOpaque / (nTexA.length / 4)).toFixed(1)}%) so the flat top and pbTone's rolling patches still read through it; the ripple phase has NO SEAM — its linear part advances a whole number of periods across the tile (remainder ${linRem}) and the wobble on top is pbTn, which wraps on both axes (${seamBad} mismatches of 128 probes) — and its direction is the CONSTANT (2, 4), with no WIND term anywhere in the branch (${noWindInTex}), so the ripples do not turn with the wind and the slice reports that rather than redrawing the texture. The Sand's own tuft palette ${JSON.stringify(nTc)} comes off PAL[B.SAND] #e6d5a0 and differs from the Plains' (${toneBadN.join(' ') || 'all four differ'})`,
+          results.push([`Living World S4 Sand forge: the beach is a field of wind ripples that TILES, derived from the locked palette hue and inside the colour cap — the ${Math.sqrt(nTexA.length / 4) | 0}-art-px texture is ${nTexCols.size} colours of the ${MAXCN} allowed (the cheapest ground in the game: the Dark Forest's is 7, the Plains' 12, the Forest's and Meadow's 14), byte-identical when built twice (${nTexSame ? 'identical' : 'DRIFTED'}) and neither the Plains' (${nIsPlains ? 'IDENTICAL' : 'its own'}) nor the Dark Forest's (${nIsDark ? 'IDENTICAL' : 'its own'}); it is the BRIGHTEST ground in S4 at mean luminance ${nLum.toFixed(1)} against the Plains' ${pLumN.toFixed(1)}, and the SPARSEST, covering ${nOpaque} of the ${nTexA.length / 4} art pixels (${(100 * nOpaque / (nTexA.length / 4)).toFixed(1)}%) so the flat top and pbTone's rolling patches still read through it; the ripple phase has NO SEAM — its linear part advances a whole number of periods across the tile (remainder ${linRem}) and the wobble on top is pbTn, which wraps on both axes (${seamBad} mismatches of 128 probes) — and its direction is this WORLD's, (${ripHere.join(', ')}) on the harness seed, with no LIVE wind read anywhere in the branch (${noWindInTex}) — it comes from pbSandRipple, which reads worldSeed and nothing that moves, so the texture is still baked once into the ground chunk cache and never redrawn per frame (slice 7b, owner answers 7 and 8; before tonight the vector was the constant (2, 4) on every seed). The Sand's own tuft palette ${JSON.stringify(nTc)} comes off PAL[B.SAND] #e6d5a0 and differs from the Plains' (${toneBadN.join(' ') || 'all four differ'})`,
             nTexSame && !nIsPlains && !nIsDark && nTexCols.size > 1 && nTexCols.size <= MAXCN &&
             nLum > pLumN && nOpaque > 0 && nOpaque < nTexA.length / 4 * 0.25 &&
             seamBad === 0 && linRem === 0 && noWindInTex && toneBadN.length === 0 &&
             gameScript.indexOf('[B.SAND]:       ["#e6d5a0", "#e4d39e"],') > 0 &&
             srcN('pbTuftColors').indexOf('const base = PAL[b] ? PAL[b][0] : "#8fb562";') > 0 &&
             gameScript.indexOf('const dk = pbMix(base, 0.86, 0.3), lt = pbMix(base, 1.05, 0.2);') > 0 &&
-            gameScript.indexOf('const w = (x * 2 + y * 4 + pbTn(x, y, 48, 81) * 22) / 12;') > 0 &&
+            gameScript.indexOf('const w = (x * rvx + y * rvy + pbTn(x, y, 48, 81) * 22) / PB_SAND_RIP_D;') > 0 &&
+            gameScript.indexOf('const PB_SAND_RIP_D = 32;') > 0 &&
             gameScript.indexOf('if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);') > 0 &&
             srcN('pbTn').indexOf('const P = PB_TEX / cell, fx = x / cell, fy = y / cell;') > 0]);
 
@@ -18582,7 +18597,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         const qHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugSetDayT', 'debugWorldSeedSet', 'debugSetPlayer',
           'debugSetCam', 'debugSettingsInfo', 'setSetting', 'biomeAt', 'pbTexGen', 'pbLifeBuild', 'pbAirSpawn', 'pbTn',
           'windFrame', 'hash2', 'debugSetWeather', 'debugWeatherInfo', 'groundZ', 'heightAt', 'pbAirStep', 'pbLifeStepGull',
-          'pbLifeAdd', 'debugWorldInfo'];
+          'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple'];
         const qMissing = qHooks.filter(k => typeof W[k] !== 'function');
         if (qMissing.length) {
           results.push([`Living World S4 slice 7b: the hooks exist (missing: ${qMissing.join(', ')})`, false]);
@@ -18708,6 +18723,77 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('    p.z = groundZ(p.x, p.y) + (p.zo || 0);') > 0 &&
             gameScript.indexOf('const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;') > 0 &&
             gameScript.indexOf('particles.push({ x: sx0, y: sy0, z: groundZ(sx0, sy0) + szo, zo: szo,') > 0]);
+
+          /* ---- 7b-3/4: the ripple pitch, and a direction per world ------
+             Owner answers 7 and 8. The weave the owner saw was arithmetic:
+             the phase divided by 12 over the vector (2, 4) put the ripple
+             period at 12 / sqrt(20) = 2.68 art px — 1.68 logical px, 26
+             periods across a 44-px tile top — at which a ripple LINE cannot
+             survive quantisation and what is left is a stipple on a fixed
+             diagonal lattice. The divisor is 32 now (pitch 7.16 art px) and
+             the trough band stays at 0.11, which is the owner's own pick.
+
+             And the direction is the WORLD's. It used to be the constant
+             (2, 4) on every beach on every seed, whose crests run along the
+             world -y axis, while the blowing sand travels along WIND.dx/dy —
+             so for about half the wind's drift the sand blew ALONG the
+             crests. pbSandRipple takes the same base angle windFrame starts
+             from and nothing else, projects it into the axes the texture is
+             actually laid in (pbGroundTex hands the pattern a DOMMatrix with
+             no rotation, so art px run along SCREEN x and y, not world x and
+             y) and picks the nearest of eight whole-number vectors.
+
+             Four things are proved here. It is SET ONCE PER WORLD: the same
+             seed gives the same vector every time and carries no clock, so
+             the texture stays baked in the ground chunk cache. Two seeds CAN
+             differ, and the texture really differs with them. It TILES for
+             every one of the eight candidates, not just the one this seed
+             picked. And the pitch is the same on every seed, because all
+             eight candidates have length sqrt(20) — which is the trade this
+             slice made and reports: eight vectors are four crest
+             orientations, so a crest can sit up to 26.57 deg off square to
+             the wind. */
+          const ripC = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];
+          let ripTile = 0, ripLen = 0, ripPitch = [];
+          for (const v of ripC) {
+            if ((192 * v[0]) % 32 !== 0 || (192 * v[1]) % 32 !== 0) ripTile++;
+            if (Math.abs(Math.hypot(v[0], v[1]) - Math.sqrt(20)) > 1e-12) ripLen++;
+            ripPitch.push(+(32 / Math.hypot(v[0], v[1])).toFixed(4));
+          }
+          const ripSame = ripPitch.every(q => Math.abs(q - ripPitch[0]) < 1e-9);
+          const ripSeeds = [123456789, 7, 99, 4242, 555, 8080, 20261221, 31337];
+          const ripSeen = new Set();
+          let ripStable = 0, ripRows = [], ripTexDiff = null, ripFirstV = null;
+          const texSig = (a) => { let s = 0; for (let i = 0; i < a.length; i += 4) s = (s * 31 + a[i] + a[i + 1] * 7 + a[i + 2] * 13 + a[i + 3] * 17) % 2147483647; return s; };
+          let ripTexBy = {};
+          for (const sd of ripSeeds) {
+            W.debugWorldSeedSet(sd);
+            const v1 = W.pbSandRipple(), v2 = W.pbSandRipple();
+            if (v1[0] === v2[0] && v1[1] === v2[1]) ripStable++;
+            ripSeen.add(v1[0] + ',' + v1[1]);
+            ripRows.push(`seed ${sd}: (${v1.join(', ')})`);
+            ripTexBy[v1[0] + ',' + v1[1]] = texSig(W.pbTexGen(BQ.SAND));
+            if (!ripFirstV) ripFirstV = v1;
+          }
+          W.debugWorldSeedSet(123456789);
+          {
+            const sigs = Object.values(ripTexBy);
+            ripTexDiff = new Set(sigs).size;
+          }
+          const ripSrc = srcQ('pbSandRipple');
+          const ripPure = ripSrc.length > 100 &&
+            ripSrc.indexOf('Date.now') < 0 && ripSrc.indexOf('performance.now') < 0 &&
+            ripSrc.indexOf('Math.random') < 0 && ripSrc.indexOf('WIND.') < 0 &&
+            ripSrc.indexOf('pbLife_T') < 0 && ripSrc.indexOf('worldEpoch') < 0 &&
+            ripSrc.indexOf('hash2(worldSeed | 0, 17, 9931)') > 0;
+          results.push([`Living World S4 slice 7b (owner answers 7 and 8): the beach's ripples are FURTHER APART and they are this WORLD's — the phase divisor is 32 against the 12 that made the texture read like fabric, so the period is ${ripPitch[0].toFixed(4)} art px (${(ripPitch[0] * 0.625).toFixed(3)} logical, about five across a 44-px tile top) against the old 2.68 art px / 1.68 logical that could not hold a line through quantisation, and the trough band stays at the owner's 0.11; the direction is picked once per world by pbSandRipple from the same base angle windFrame itself starts from and NOTHING that moves (${ripPure} — no clock, no Math.random, no live WIND read), so it is still baked in the ground chunk cache and never redrawn per frame; over ${ripSeeds.length} seeds it is stable on re-asking every time (${ripStable}/${ripSeeds.length}) and really varies — ${ripSeen.size} distinct directions (${ripRows.join(' | ')}) and ${ripTexDiff} distinct textures to go with them; it TILES for every one of the eight candidates and not just this seed's (${ripTile} failures, remainder is zero by construction since 192 * 4 and 192 * 2 are both whole multiples of 32), and all eight are length sqrt(20) (${ripLen} off) so the pitch the owner approved is identical on every seed (${ripSame}) and only the angle moves. The cost of that, reported not hidden: eight vectors are four crest orientations, so a crest can sit up to 26.57 deg off square to the wind — a finer set is a design question and is left to the owner`,
+            ripTile === 0 && ripLen === 0 && ripSame && ripPure &&
+            ripStable === ripSeeds.length && ripSeen.size >= 3 && ripTexDiff >= 3 &&
+            Math.abs(ripPitch[0] - 7.1554) < 0.01 &&
+            gameScript.indexOf('const PB_SAND_RIP_V = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];') > 0 &&
+            gameScript.indexOf('const rip = pbSandRipple(), rvx = rip[0], rvy = rip[1];') > 0 &&
+            gameScript.indexOf('if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);') > 0 &&
+            gameScript.indexOf('function pbOnGroundReset() { try { pbTuftLists.clear(); pbTexCache.clear(); } catch (e)') > 0]);
         }
       } catch (e) { results.push(['Living World S4 slice 7b: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {

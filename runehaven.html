@@ -21942,6 +21942,59 @@ function pbTn(x, y, cell, salt) {        // tileable value noise, 0..1
   const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
   return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
 }
+/* ---- Living World S4 slice 7b steps 3 and 4 (owner, Sun 20 Dec 2026) ----
+   The beach reads like FABRIC and its ripples never turned with the wind.
+   Both are the owner's calls off docs/nightly/7.md, and both land here.
+
+   STEP 3, the pitch. The phase used to be divided by 12, which with the
+   vector (2, 4) put the ripple's period at 12 / sqrt(20) = 2.68 art px —
+   1.68 logical px, 26 periods across one 44-px tile top. At that pitch a ripple LINE cannot survive quantisation — what is
+   left is a stipple of single dark pixels on a fixed diagonal lattice, a
+   16.5% luminance step every 1.68 px, which is the weave the owner saw. The
+   divisor is 32 now: the period is 32 / sqrt(20) = 7.16 art px, 4.47
+   logical, about five periods across a tile top. The trough band stays at
+   0.11 of the period, as the owner asked.
+   The wobble is unchanged at * 22 and so is quietly fixed by the same
+   number: over the divisor it used to be 1.83 full periods of jitter, which
+   displaced a crest PAST its neighbours instead of bending it; at 32 it is
+   0.69 of a period, so a crest now bends.
+
+   STEP 4, the direction. It was the constant (2, 4) on every beach on every
+   seed, whose crests run exactly along the world -y axis, while the blowing
+   sand travels along WIND.dx/dy — so for about half the wind's drift the
+   sand blew ALONG the crests. The direction is now the world's own, taken
+   from the same base angle windFrame starts from
+   (`hash2(worldSeed | 0, 17, 9931) * 6.2832`) and nothing else: no time
+   term, no live WIND read, so it is one direction per world and the texture
+   stays baked in the ground chunk cache exactly as before. Crests run
+   ACROSS the wind, which is the way a real ripple field sits.
+
+   The texture is laid in SCREEN axes — pbGroundTex hands the pattern
+   `DOMMatrix([a, 0, 0, a, camOX, camOY])`, so art px (x, y) runs along
+   screen (x, y), not world (x, y) — so the wind is projected before the
+   vector is chosen. The eight candidates are whole-number vectors, which is
+   what keeps the phase tiling (192 * 2 and 192 * 4 are both whole multiples
+   of 32, and so is every sign and swap of them), and they ALL have length
+   sqrt(20), so the pitch the owner approved is the same 7.16 art px on
+   every seed and only the angle moves. That costs angular resolution: eight
+   vectors are four crest orientations, so a crest can sit up to 26.6 deg off
+   square to the wind. A finer set is a design question and is the owner's,
+   not this slice's — it is written up in docs/nightly/7b.md. */
+const PB_SAND_RIP_D = 32;        // TUNABLE: the ripple phase's divisor (pitch = PB_SAND_RIP_D / sqrt(20) art px)
+const PB_SAND_RIP_V = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];
+function pbSandRipple() {
+  const a0 = hash2(worldSeed | 0, 17, 9931) * 6.2832;      // windFrame's own base angle, with none of its breath
+  const wx = Math.cos(a0), wy = Math.sin(a0);
+  const gx = (wx - wy) * IW2, gy = (wx + wy) * IH2;        // the same wind in the axes the texture is laid in
+  const L = Math.hypot(gx, gy) || 1;
+  let best = PB_SAND_RIP_V[0], bestD = -2;
+  for (let i = 0; i < PB_SAND_RIP_V.length; i++) {
+    const v = PB_SAND_RIP_V[i];
+    const d = (v[0] * gx + v[1] * gy) / (L * Math.sqrt(v[0] * v[0] + v[1] * v[1]));
+    if (d > bestD) { bestD = d; best = v; }
+  }
+  return best;
+}
 function pbTexGen(b) {
   const T = PB_TEX, buf = new Uint8ClampedArray(T * T * 4);
   const put = (x, y, rgb) => { x = ((x % T) + T) % T; y = ((y % T) + T) % T; const i = (y * T + x) * 4; buf[i] = rgb[0]; buf[i + 1] = rgb[1]; buf[i + 2] = rgb[2]; buf[i + 3] = 255; };
@@ -22009,8 +22062,9 @@ function pbTexGen(b) {
     for (let i = 0; i < 40; i++) { const x = (rnd() * T) | 0, y = (rnd() * T) | 0; put(x, y, [96, 86, 66]); }   // needles and grit
   } else if (b === B.SAND) {
     const dk = pbMix(base, 0.86, 0.3), lt = pbMix(base, 1.05, 0.2);
+    const rip = pbSandRipple(), rvx = rip[0], rvy = rip[1];         // this world's ripple direction, set once (slice 7b)
     for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {        // wind ripples, wobbled; period divides the tile
-      const w = (x * 2 + y * 4 + pbTn(x, y, 48, 81) * 22) / 12;
+      const w = (x * rvx + y * rvy + pbTn(x, y, 48, 81) * 22) / PB_SAND_RIP_D;
       const f = w - Math.floor(w);
       if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);
     }
@@ -22050,7 +22104,9 @@ function pbTexture(b) {
 /* a world rebuild (new seed, reset) drops the tuft lists with the ground
    chunks. A declared function so the ground reset can call it before this
    module's consts exist (the first world build); the TDZ is caught. */
-function pbOnGroundReset() { try { pbTuftLists.clear(); } catch (e) { /* not initialised yet: nothing to drop */ } }
+/* slice 7b step 4: the Sand's ripple direction is a function of worldSeed, so
+   the baked texture is this WORLD's — a new seed must drop it with the rest. */
+function pbOnGroundReset() { try { pbTuftLists.clear(); pbTexCache.clear(); } catch (e) { /* not initialised yet: nothing to drop */ } }
 /* a tile's tone patch: the flat top moved one small step lighter or darker by
    slow world noise, so a field reads in broad rolling patches, not a grid */
 function pbTone(b, tx, ty, top) {
