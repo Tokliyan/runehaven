@@ -18873,7 +18873,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('const PB_SAND_RIP_V = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];') > 0 &&
             gameScript.indexOf('const rip = pbSandRipple(), rvx = rip[0], rvy = rip[1];') > 0 &&
             gameScript.indexOf('if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);') > 0 &&
-            gameScript.indexOf('function pbOnGroundReset() { try { pbTuftLists.clear(); pbTexCache.clear(); } catch (e)') > 0]);
+            gameScript.indexOf('  try { pbTexCache.delete(B.SAND); } catch (e)') > 0 &&
+            /* and only the Sand's: clearing the whole cache would make the SHIPPED
+               build re-generate the Plains' and Forest's textures on every world
+               reset, which is a cost this slice has no business adding */
+            gameScript.indexOf('pbTexCache.clear()') < 0]);
 
           /* ---- 7b-5: the blowing-sand bar, and the margin it clears by ---
              Owner answer 6. SAND 6 above counts the streaks a real sweep

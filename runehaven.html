@@ -21966,8 +21966,15 @@ function pbTn(x, y, cell, salt) {        // tileable value noise, 0..1
    from the same base angle windFrame starts from
    (`hash2(worldSeed | 0, 17, 9931) * 6.2832`) and nothing else: no time
    term, no live WIND read, so it is one direction per world and the texture
-   stays baked in the ground chunk cache exactly as before. Crests run
-   ACROSS the wind, which is the way a real ripple field sits.
+   stays baked in the ground chunk cache exactly as before. Crests run ACROSS
+   that base angle, which is the way a real ripple field sits — but say it
+   exactly: the LIVE wind wanders up to +/-1.25 rad off its base
+   (windFrame adds 0.9*sin(tS/240) + 0.35*sin(tS/71)), measured mean
+   deviation 34.1 deg and over 45 deg for 30.5% of the time, so the crests are
+   square to the wind ON AVERAGE and not at every moment. Set-once was the
+   owner's own choice and is what keeps the texture baked; the figure is in
+   docs/nightly/7b.md so the next reader does not inherit a stronger claim
+   than the code makes.
 
    The texture is laid in SCREEN axes — pbGroundTex hands the pattern
    `DOMMatrix([a, 0, 0, a, camOX, camOY])`, so art px (x, y) runs along
@@ -22104,9 +22111,18 @@ function pbTexture(b) {
 /* a world rebuild (new seed, reset) drops the tuft lists with the ground
    chunks. A declared function so the ground reset can call it before this
    module's consts exist (the first world build); the TDZ is caught. */
-/* slice 7b step 4: the Sand's ripple direction is a function of worldSeed, so
-   the baked texture is this WORLD's — a new seed must drop it with the rest. */
-function pbOnGroundReset() { try { pbTuftLists.clear(); pbTexCache.clear(); } catch (e) { /* not initialised yet: nothing to drop */ } }
+/* slice 7b step 4: the SAND's texture is the one that is a function of
+   worldSeed (its ripple direction is), so a new seed must drop it. Only it:
+   every other biome's texture is a pure function of its own biome id, and
+   clearing the whole cache would make the shipped build (plains and forest)
+   re-generate two textures it did not need to on every world reset, charged
+   to the first chunk bake after it — pbTexture has no budget of its own.
+   Its own try, so the TDZ the line above is written to swallow on the very
+   first world build cannot skip it. */
+function pbOnGroundReset() {
+  try { pbTuftLists.clear(); } catch (e) { /* not initialised yet: nothing to drop */ }
+  try { pbTexCache.delete(B.SAND); } catch (e) { /* not initialised yet: nothing to drop */ }
+}
 /* a tile's tone patch: the flat top moved one small step lighter or darker by
    slow world noise, so a field reads in broad rolling patches, not a grid */
 function pbTone(b, tx, ty, top) {
@@ -24233,8 +24249,17 @@ function pbAirSpawn(tx, ty, b, isNight) {
          under the streak instead of being an absolute world height. 7.md R2:
          a streak covers 3-8 tiles in its 0.7-1.4 s life off a beach at most
          five wide, so most of them leave the sand — and with an absolute z
-         they ended up floating about 16 px over the sea or drawn about 14 px
-         inside a slope one step up. pbAirStep re-bases z every step. */
+         they were drawn about 14 px inside a slope one step up. pbAirStep
+         re-bases z every step, so that half is fixed.
+         TWO THINGS THIS DOES NOT DO, both reported in docs/nightly/7b.md and
+         neither this slice's to decide. It does not fix the SEA half of R2:
+         groundZ is max(0, heightAt) * HZ, so it reads 0 over water, where this
+         module's own water datum is pbLifeSurfZ's -HZ — a streak out over the
+         sea sits exactly where it used to. The owner's instruction names
+         groundZ, and moving streaks down onto the water is a look change.
+         And because groundZ is a step function of the whole tile, z now moves
+         HZ = 16 px in the one frame a streak crosses a height boundary, which
+         it does several times in its life: the float is traded for a pop. */
       const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;
       particles.push({ x: sx0, y: sy0, z: groundZ(sx0, sy0) + szo, zo: szo,
         vx: WIND.dx * sp, vy: WIND.dy * sp, vz: 0, life: 0.7 + Math.random() * 0.7, maxLife: 1.4,
@@ -24301,7 +24326,7 @@ function debugPbAirInfo() {
     /* slice 7b step 2: every live streak's spawn offset and how far it really
        sits above the ground under it, so a gate can prove the streak is BORN
        on the ground and not only corrected on its first step. */
-    streakZ: particles.filter(p => p.kind === "sandstreak").map(p => ({ zo: p.zo, dz: +(p.z - groundZ(p.x, p.y)).toFixed(6) })),
+    streakZ: pbAirCount("sandstreak") ? particles.filter(p => p.kind === "sandstreak").map(p => ({ zo: p.zo, dz: +(p.z - groundZ(p.x, p.y)).toFixed(6) })) : [],
     caps: { glints: PB_AIR_GLINT_CAP, dapples: PB_AIR_DAPPLE_CAP, shafts: PB_AIR_SHAFT_CAP, mist: PB_AIR_MIST_CAP, glow: PB_AIR_GLOW_CAP, petals: PB_AIR_PETAL_CAP, sandStreaks: PB_AIR_STREAK_CAP },
     tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, now: pbAirTide(0, 0, 0) },
     ms: { last: +st.ms.toFixed(3), avg: +st.msAvg.toFixed(3), max: +st.msMax.toFixed(3) },
