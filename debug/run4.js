@@ -18391,14 +18391,23 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              fresh-context review caught and a sweep of the whole cycle
              confirmed). So a single frozen instant proves nothing either way
              and this gate sweeps a whole cycle, 24 instants ten seconds
-             apart. The finding the slice reports: at Wind motion LOW — what
-             every phone defaults to — a clear sky raises NOT ONE streak
-             anywhere in that cycle, because 0.550 * 0.5 * 1.3 is 0.3575 and
-             the gate is 0.42. And there is no escape hatch: a beach never
-             has weather (weatherTypeFor returns "clear" for B.SAND on every
-             roll), ash would reach only 0.390, and the one strength that
-             does clear the gate at Low, snow's 0.4875, falls on ROCK and
-             PEAK alone. Blowing sand is a Full-wind effect on a desktop. */
+             apart.
+
+             UPDATED BY SLICE 7b, and the reason is the owner's. Slice 7
+             REPORTED a finding here: at Wind motion LOW — what every phone
+             defaults to — a clear sky raised NOT ONE streak anywhere in the
+             cycle, because 0.550 * 0.5 * 1.3 is 0.3575 and the bar was 0.42,
+             with no escape hatch, because a beach never has weather
+             (weatherTypeFor returns "clear" for B.SAND on every roll), ash
+             reaches only 0.390, and the one strength that would clear 0.42
+             at Low, snow's 0.4875, falls on ROCK and PEAK alone. The owner
+             answered that blowing sand should show on phones too (answer 6),
+             so the bar is 0.33 and this clause's table turns over with it:
+             the row that used to assert ZERO at Low now asserts a POSITIVE
+             at Low, which is the harder half to satisfy, and every other row
+             of the table — Off, rain, fog, switch off, the cap — is
+             unchanged and still asserted. Nothing here was dropped or
+             loosened: one row inverted by owner decision and the rest stand. */
           const streakCap = W.debugPbAirInfo().caps.sandStreaks;
           const sweepN = (mode, kind, on, isNight) => {
             W.debugSetPb({ biomes: { plains: false, sand: !!on } });
@@ -18455,15 +18464,15 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             sRain = sweepN('full', 'rain', true, false);
             sFog = sweepN('full', 'fog', true, false);
           }
-          results.push([`Living World S4 Sand: blowing sand streaks off the beach, and off nothing else — swept over a whole 232-second cycle of the wind's own slow breath (24 instants ten seconds apart, 300 spawner calls each, clear sky, midday, the world clock pinned at each instant, each of them from an EMPTY particle array — the gates above leave ${partsBefore} of the spawner's own 159 in it and Reduce motion does not retire them, so debugLifeAt empties it outright, down to ${partsAfter}, before every instant): at Wind motion FULL it raised ${sFull ? sFull.tot : '?'} streaks on ${sFull ? sFull.hits : '?'} of the 24 instants, peaking at ${sFull ? sFull.peak : '?'} alive against the cap of ${streakCap} and never once over it (${sFull ? sFull.over : '?'} over); the same sweep raised NONE with the Sand's switch off (${sNoSw ? sNoSw.tot : '?'}), none in the rain (${sRain ? sRain.tot : '?'}), none in fog (${sFog ? sFog.tot : '?'}) and none with Wind motion Off (${sOff ? sOff.tot : '?'}); and — the finding this slice reports — none at Wind motion LOW either (${sLow ? sLow.tot : '?'} over the whole cycle), because the spawner asks for WIND.s * amp * (0.7 + 0.6 * gust) over 0.42 and a clear sky at half amplitude cannot reach it, so the blowing sand the README's Sand row names never appears on the phone default`,
+          results.push([`Living World S4 Sand: blowing sand streaks off the beach, and off nothing else — swept over a whole 232-second cycle of the wind's own slow breath (24 instants ten seconds apart, 300 spawner calls each, clear sky, midday, the world clock pinned at each instant, each of them from an EMPTY particle array — the gates above leave ${partsBefore} of the spawner's own 159 in it and Reduce motion does not retire them, so debugLifeAt empties it outright, down to ${partsAfter}, before every instant): at Wind motion FULL it raised ${sFull ? sFull.tot : '?'} streaks on ${sFull ? sFull.hits : '?'} of the 24 instants, peaking at ${sFull ? sFull.peak : '?'} alive against the cap of ${streakCap} and never once over it (${sFull ? sFull.over : '?'} over); the same sweep raised NONE with the Sand's switch off (${sNoSw ? sNoSw.tot : '?'}), none in the rain (${sRain ? sRain.tot : '?'}), none in fog (${sFog ? sFog.tot : '?'}) and none with Wind motion Off (${sOff ? sOff.tot : '?'}); and — the row slice 7b turned over on the owner's answer 6 — it DOES now blow at Wind motion LOW, the phone default, ${sLow ? sLow.tot : '?'} streaks on ${sLow ? sLow.hits : '?'} of the 24 instants, where slice 7 measured zero over the whole cycle. The spawner asks for WIND.s * amp * (0.7 + 0.6 * gust) over 0.33 now rather than 0.42, and a clear sky at half amplitude peaks at 0.3575, so Low clears it and Off still cannot (WIND.amp is 0 there and the spawner returns on that line before it reaches this one)`,
             !!scell && partsBefore >= 0 && partsAfter === 0 &&
             !!sFull && sFull.tot > 0 && sFull.hits > 0 && sFull.over === 0 && sFull.peak <= streakCap &&
             !!sNoSw && sNoSw.tot === 0 && !!sRain && sRain.tot === 0 && !!sFog && sFog.tot === 0 &&
-            !!sOff && sOff.tot === 0 && !!sLow && sLow.tot === 0 && streakCap === 14 &&
+            !!sOff && sOff.tot === 0 && !!sLow && sLow.tot > 0 && sLow.hits > 0 && sLow.over === 0 && sLow.peak <= streakCap && streakCap === 14 &&
             gameScript.indexOf('if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
             gameScript.indexOf('  } else if (b === B.SAND && PIXEL_BIOMES.sand && WIND.kind !== "rain" && WIND.kind !== "fog") {') > 0 &&
             gameScript.indexOf('    const k = WIND.s * WIND.amp * (0.7 + 0.6 * windGust(tx + 0.5, ty + 0.5));') > 0 &&
-            gameScript.indexOf('    if (k > 0.42 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
+            gameScript.indexOf('    if (k > 0.33 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
             gameScript.indexOf('const PB_AIR_PETAL_CAP = 16, PB_AIR_STREAK_CAP = 14, PB_AIR_PART_LIMIT = 159;') > 0]);
 
           /* ---- SAND 7: the frame cost of the Sand layer -----------------
@@ -18794,6 +18803,38 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('const rip = pbSandRipple(), rvx = rip[0], rvy = rip[1];') > 0 &&
             gameScript.indexOf('if (f < 0.11) put(x, y, dk); else if (f > 0.9 && hash2(x, y, 83) > 0.3) put(x, y, lt);') > 0 &&
             gameScript.indexOf('function pbOnGroundReset() { try { pbTuftLists.clear(); pbTexCache.clear(); } catch (e)') > 0]);
+
+          /* ---- 7b-5: the blowing-sand bar, and the margin it clears by ---
+             Owner answer 6. SAND 6 above counts the streaks a real sweep
+             raises; this clause measures the ARITHMETIC underneath, so the
+             two cannot agree for the wrong reason. The spawner's k is
+             WIND.s * amp * (0.7 + 0.6 * gust), the gust term tops out at 1.3,
+             and WIND.s in a clear sky breathes over a 232 s cycle of the
+             world clock — so the number that matters is the CEILING of k at
+             each Wind motion setting, swept over a whole cycle. At Low the
+             ceiling has to clear the bar, at Off it has to be zero, and the
+             bar has to sit below Low's ceiling with real margin rather than
+             grazing it. */
+          let kFull = 0, kLow = 0, kOff = 0, sLoHi = 0, sLoLo = 9;
+          for (let step = 0; step < 24; step++) {
+            const T = 1e9 + step * 10000;
+            const wf = W.windFrame(T, 'clear');
+            const sNow = wf.s;
+            if (sNow > sLoHi) sLoHi = sNow;
+            if (sNow < sLoLo) sLoLo = sNow;
+            const kAt = (amp) => sNow * amp * 1.3;
+            if (kAt(1) > kFull) kFull = kAt(1);
+            if (kAt(0.5) > kLow) kLow = kAt(0.5);
+            if (kAt(0) > kOff) kOff = kAt(0);
+          }
+          const BAR = 0.33;
+          results.push([`Living World S4 slice 7b (owner answer 6): blowing sand reaches the PHONE — the spawner's bar is ${BAR} now against the 0.42 slice 7 measured, and over a whole 232-second cycle of the wind's own breath in a clear sky (24 instants, WIND.s from ${sLoLo.toFixed(4)} to ${sLoHi.toFixed(4)}, the multiplier topping out at 1 because 0.82 + 0.18 = 1.00) the ceiling of k is ${kFull.toFixed(4)} at Wind motion Full, ${kLow.toFixed(4)} at Low — the phone default, which now clears the bar by ${(kLow - BAR).toFixed(4)}, where against 0.42 it fell short by ${(0.42 - kLow).toFixed(4)} — and ${kOff.toFixed(4)} at Off, which is structurally zero rather than merely small, since WIND.amp is 0 there and pbAirSpawn returns on that line before it ever reaches the bar. A beach has no escape hatch to fall back on: weatherTypeFor hands B.SAND "clear" on every roll, so the clear sky measured here is the only sky this biome ever has`,
+            Math.abs(sLoHi - 0.55) < 0.01 && sLoLo > 0.34 && sLoLo < 0.36 &&
+            kLow > BAR && kLow - BAR > 0.02 && kOff === 0 && kFull > kLow &&
+            0.42 > kLow &&
+            gameScript.indexOf('    if (k > 0.33 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
+            gameScript.indexOf('  if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
+            gameScript.indexOf('const WIND_AMP = { full: 1, low: 0.5, off: 0 };') > 0]);
         }
       } catch (e) { results.push(['Living World S4 slice 7b: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
