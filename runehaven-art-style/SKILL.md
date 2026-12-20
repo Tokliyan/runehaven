@@ -53,6 +53,144 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2026-12-21 (Living World S4 — SAND and DARK FOREST follow-ups, daily slice 7b) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.sand` and `PIXEL_BIOMES.darkforest` both ship **false** and
+nothing here is in `main`: the beach and the Dark Forest in the game today are
+exactly main's. This slice is not a biome — it is the owner's nine answers of
+Sun 20 Dec 2026 to the questions slices 5, 6 and 7 raised, turned into code.
+Before/after GIFs are `docs/nightly/sand7b-*.gif` and
+`docs/nightly/darkforest7b-mist*.gif`, and BEFORE in all five is the branch
+head this slice started from, not main — both switches are false, so main
+would have shown the owner his own beach rather than what his answers did. The
+full report is `docs/nightly/7b.md`.
+
+**Six changes, every one of them the owner's own number or formula.** Nothing
+here was designed by the night.
+
+- **The gull stops snapping.** `pbLifeStepGull`'s flap lift was `cyc * 2`,
+  which ramped to 2.800 logical px over the 1.4 s burst and then vanished in
+  the single frame `flap` went false — a 2.8 px drop on a bird 64-92 px up,
+  once every 8.5 s, with its shadow jumping with it. It is
+  `cyc * 2 * Math.max(0, 1 - cyc / 1.4)`, the owner's own taper. Measured over
+  a whole cycle at 1/30 s: largest frame-to-frame step **0.0900 px** against
+  his bar of 0.5, where the same measurement read 2.800 before. Note what the
+  taper costs, because "taper" and "remove" are not the same thing: peak lift
+  falls from 2.800 px to **0.700 px** at `cyc` 0.7, and the gull now descends
+  through the second half of its own flap. That is the owner's formula
+  verbatim; a half-sine would taper at both ends and keep the lift.
+- **A sand streak rides the ground — the land half of it.** Its `z` was
+  absolute and nothing re-based it, so a streak crossing a slope was drawn
+  about 14 px inside it. The spawn offset is kept as `zo` and both the spawn
+  and every step read `groundZ` at the streak's current tile. **The sea half
+  of that defect is NOT fixed and the code says so**: `groundZ` is
+  `max(0, heightAt) * HZ`, so it reads 0 over water where this module's own
+  water datum is `pbLifeSurfZ`'s `-HZ`, and a streak out over the sea sits
+  exactly where it always did. The owner's instruction names `groundZ`, and
+  putting streaks down on the water is a look change. And the fix has a price
+  of its own: `groundZ` is a step function of the whole tile, so `z` now moves
+  **HZ = 16 px in one frame** when a streak crosses a height boundary, which
+  it does several times in its 0.7-1.4 s life. The 2.8 px pop on the gull was
+  removed and a 16 px pop on the streak was accepted, by instruction.
+- **The beach stops reading like fabric.** The ripple phase's divisor is **32**
+  against the old 12, so the period is **7.1554 art px** (4.4721 logical, about
+  five across a 44-px tile top) against 2.68 art px / 1.68 logical, at which a
+  ripple LINE could not survive quantisation and all that was left was a
+  stipple on a fixed diagonal lattice. The trough band stays at the owner's
+  0.11. The wobble is untouched at `* 22` and the same number quietly fixes it
+  too: over the divisor it was **1.83 full periods** of jitter, which displaced
+  a crest past its neighbours instead of bending it, and at 32 it is **0.69**,
+  so a crest bends. Looked at magnified before and after: spaced crests where
+  there was a stipple.
+- **The ripples are this WORLD's.** They ran along the world -y axis on every
+  beach on every seed. `pbSandRipple` takes the same base angle `windFrame`
+  starts from, `hash2(worldSeed | 0, 17, 9931) * 6.2832`, and nothing that
+  moves — no clock, no live `WIND` read — projects it into the axes the
+  texture is really laid in (`pbGroundTex` hands the pattern an unrotated
+  `DOMMatrix`, so art px run along SCREEN x and y, not world x and y) and picks
+  the nearest of **eight whole-number vectors, all of length sqrt(20)**, so the
+  pitch is identical on every seed and only the angle moves. It stays baked in
+  the ground chunk cache; nothing is redrawn per frame. Over eight seeds: five
+  distinct directions, stable on re-asking, five distinct textures, tiling
+  holds for all eight candidates. **Two limits, both reported:** eight vectors
+  are four crest orientations, so a crest can sit up to **26.57 deg** off
+  square (measured worst over twelve seeds, 23.56); and it is square to the
+  wind's BASE, while the live wind wanders up to **+/-1.25 rad** off that base
+  (mean deviation 34.1 deg, over 45 deg for 30.5% of the time), so the crests
+  are square to the wind on average and not at every moment. Set-once is the
+  owner's own choice and is what keeps the texture baked.
+- **Blowing sand reaches the phone.** The spawner's bar is **0.33** against
+  0.42. At Wind motion Low, the phone default, a clear sky peaks at
+  `0.550 * 0.5 * 1.3 = 0.3573` and so used to miss by 15% with no escape hatch,
+  because a beach never has weather. Measured over a whole 232 s wind cycle:
+  Low raises **36 streaks on 3 of 24 instants** where it raised none, and Off
+  still raises none, structurally — `WIND.amp` is 0 there and `pbAirSpawn`
+  returns on that line before it reaches the bar. **The desktop moved too and
+  the owner did not ask for that:** at Full the same sweep raises **325
+  streaks on 24 of 24 instants** against slice 7's 182 on 13 of 24. Peak alive
+  is 14 either way, the cap, so what changed at Full is how OFTEN sand is
+  blowing, not how much at once. A bar that scaled with `WIND.amp` would have
+  moved Low without touching Full; 0.33 flat is the owner's number.
+- **The Dark Forest's mist stops at Wind motion Off.** `f.still` is
+  reduce-motion only, so Off left the drift at the 0.05 base — 53% of Full, not
+  zero — and the 96 s bank cycle kept re-rolling every puff. A local
+  `frz = still || !WIND.amp` freezes the drift and the bank clock. **It also
+  thickens the mist, and that is reported rather than tuned:** freezing pins
+  every cell's `age` at `CYC * 0.5`, so `env` is 1.0 in every cell at once
+  where it averages 2/pi across staggered cells at Full — about **1.6x more
+  mist, perfectly uniform**, and every bank re-rolls its position on the way
+  in rather than parking where it stood. That is the shape the reduce-motion
+  branch already had, which is why it was kept.
+
+**The three the same owner answer says to LEAVE MOVING at Off are untouched
+and pinned so a later night cannot quietly freeze them**: the coast tide, the
+Forest's dapple and its light shafts. Reduce motion still stops everything.
+
+- **Cost.** Real frames per second, interleaved on/off in one session:
+  Sand **x0.939 at zoom 1.0 and x1.079 at the 1.6x default**, Dark Forest **x1.074 and x1.045**, limit 1.15. In
+  deterministic canvas operations (run4) the Sand is x0.939/1.079 by frame rate (run4's canvas-operation figure is unchanged by this slice: the ripple is the same per-art-pixel test with a different constant) baked. The
+  ripple change is free by construction — the same per-art-pixel test with two
+  different constants, inside the same baked texture — and the mist change
+  removes work at Off rather than adding it.
+- **Gates.** run4 2229 -> **2234 PASS / 0 FAIL**, run6
+  33 -> 33 PASS / 0 FAIL (run twice), run3 and run5 clean. Five new clauses, two UPDATED and neither
+  relaxed: SAND 2 used to assert "the ripples do not turn with the wind" and
+  SAND 6's table had a row asserting ZERO streaks at Low — both were true of
+  the code slice 7 measured and both are exactly what the owner answered, so
+  each asserts the new truth and asserts MORE than it did (SAND 2 now proves
+  tiling for all eight candidates as well as this world's; SAND 6's Low row now
+  asserts a positive, the harder half, with every other row unchanged).
+  **13 mutations run, 13 caught**, 10 of them by a MEASUREMENT rather than a
+  pinned line; the three pin-only ones are each explained in the report.
+  Three clauses were strengthened because the mutation pass walked through
+  them: the ripple clause was computing its pitch from a number written into
+  the gate, the streak clause never called the real spawner, and when it did it
+  stood on a beach at ground level, where an absolute z and a ground-relative
+  one are the same number.
+- Do not reintroduce: a ripple phase whose period does not divide the 192-px
+  tile (the eight candidates are whole-number vectors for exactly this reason);
+  a ripple direction that reads the LIVE wind rather than the world's base
+  angle, which would take the texture out of the chunk cache; clearing the
+  WHOLE texture cache on a world reset, which makes the shipped build
+  regenerate two textures that do not depend on the seed; a streak whose z is
+  absolute; an ambient frame picked from `pbLife_T` instead of the world clock;
+  freezing the tide, the dapple or the light shafts at Wind motion Off.
+
+(Corrections to the two entries below, from slice 7b on Sun 20/Mon 21 Dec
+2026. Both still describe code the owner has since asked to change, and this
+file is what the next session reads before it reads the code, so read these
+six lines with them. In the SAND entry: the ripple period is **7.1554 art px**,
+not 2.68 — the divisor is 32; the wobble is **0.69 of a period**, not 1.83; the
+blowing-sand bar is **0.33**, not 0.42, and blowing sand DOES now reach Wind
+motion Low; and "the ripples never turn with the wind / their crests run
+exactly along the world -y axis on every beach on every seed" is **no longer
+true** — the direction is chosen once per world from the wind's base angle. The
+gull's 2.800 px altitude drop is **fixed** (largest step now 0.0900 px), and
+the streak that ignores the ground is fixed **over land only**, not over water.
+In the DARK FOREST entry: "Wind motion: Off does not stop the ground mist" is
+**fixed** — it stops drifting and stops re-forming, and it also becomes about
+1.6x thicker and uniform while it is off. Everything else in both entries
+stands.)
+
 ### 2026-12-20 (Living World S4 — SAND, daily slice 7) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.sand` ships **false** and nothing here is in `main`: the beach in
 the game today is exactly main's. Before/after GIFs for the owner are in
