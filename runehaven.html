@@ -24149,7 +24149,15 @@ function pbAirSpawn(tx, ty, b, isNight) {
     const k = WIND.s * WIND.amp * (0.7 + 0.6 * windGust(tx + 0.5, ty + 0.5));
     if (k > 0.42 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {
       const sp = 2.6 + 3.2 * k + Math.random() * 1.2;
-      particles.push({ x: tx + Math.random(), y: ty + Math.random(), z: 0.6 + Math.random() * 2.2,
+      /* Living World S4 slice 7b step 2 (owner, Sun 20 Dec 2026): the spawn
+         offset is KEPT and remembered as `zo`, and `z` starts from the ground
+         under the streak instead of being an absolute world height. 7.md R2:
+         a streak covers 3-8 tiles in its 0.7-1.4 s life off a beach at most
+         five wide, so most of them leave the sand — and with an absolute z
+         they ended up floating about 16 px over the sea or drawn about 14 px
+         inside a slope one step up. pbAirStep re-bases z every step. */
+      const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;
+      particles.push({ x: sx0, y: sy0, z: groundZ(sx0, sy0) + szo, zo: szo,
         vx: WIND.dx * sp, vy: WIND.dy * sp, vz: 0, life: 0.7 + Math.random() * 0.7, maxLife: 1.4,
         col: "#efe4bc", size: 1, kind: "sandstreak", ph: Math.random() * 9, pbAir: 1 });
       pbAirSt.streakSpawns++;
@@ -24166,6 +24174,9 @@ function pbAirStep(p, dt, t) {
     if (p.z < 0.5) p.z = 0.5;
   } else {
     p.x += p.vx * dt; p.y += p.vy * dt;
+    /* slice 7b step 2: the streak rides the ground under it. The offset it
+       was spawned with is kept; only the datum under it moves. */
+    p.z = groundZ(p.x, p.y) + (p.zo || 0);
   }
 }
 function pbAirDrawParticle(p, px, py, a, t) {

@@ -18654,6 +18654,60 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             !!qGull && altN > 0 && altFrames > 240 && altStep >= 0 && altStep <= 0.5 && altHi - altLo > 1 &&
             gameScript.indexOf('const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? cyc * 2 * Math.max(0, 1 - cyc / 1.4) : 0);') > 0 &&
             gameScript.indexOf('const cyc = (u + g.ph[i * 4] * 1.9 + i * 3.1) % 8.5, flap = cyc < 1.4;') > 0]);
+
+          /* ---- 7b-2: a sand streak rides the ground under it ------------
+             7.md R2, measured: the streak was spawned with an ABSOLUTE
+             `z: 0.6 + Math.random() * 2.2` and pbAirStep's streak branch
+             advanced x and y and nothing else, so nothing ever re-based it
+             on the ground. One height step is HZ = 16 logical px and a
+             streak covers 3-8 tiles in its life off a beach at most five
+             wide, so most streaks left the sand inside their lifetime: out
+             over the water they floated about 16 px above the sea, over a
+             tile one step up they were drawn about 14 px inside the slope.
+             The owner's fix keeps the spawn offset and re-bases every step.
+
+             Proved on the real stepper over real terrain, not on the source:
+             a streak is walked across a run of tiles whose ground heights
+             actually DIFFER, and at every step its z must equal
+             groundZ(now) + the offset it was spawned with — and must really
+             move, or the clause would pass on flat ground for the wrong
+             reason. */
+          let zOff = -1, zMoves = -1, zSpan = 0, zTiles = 0, zPair = null;
+          for (let r = 0; r < 40000 && !zPair; r++) {
+            const tx = 24 + (r * 37) % (NQ - 60), ty = 24 + (r * 53) % (NQ - 60);
+            let lo = 1e9, hi = -1e9, seen = 0;
+            for (let k = 0; k < 7; k++) {
+              const z = W.groundZ(tx + 0.5 + k, ty + 0.5);
+              if (z < lo) lo = z;
+              if (z > hi) hi = z;
+              seen++;
+            }
+            if (hi - lo >= 16) zPair = [tx, ty, lo, hi, seen];
+          }
+          if (zPair) {
+            const p = { x: zPair[0] + 0.5, y: zPair[1] + 0.5, zo: 1.7, kind: 'sandstreak', ph: 3, pbAir: 1,
+                        vx: 5.2, vy: 0, vz: 0, life: 1.4, maxLife: 1.4, col: '#efe4bc', size: 1 };
+            p.z = W.groundZ(p.x, p.y) + p.zo;
+            zOff = 0; zMoves = 0;
+            let zPrev = p.z, zLo = p.z, zHi = p.z;
+            const seenT = new Set();
+            for (let i = 0; i < 60; i++) {
+              W.pbAirStep(p, 1 / 30, 1e6 + i * (1000 / 30));
+              if (Math.abs(p.z - (W.groundZ(p.x, p.y) + p.zo)) > 1e-9) zOff++;
+              if (p.z !== zPrev) zMoves++;
+              zPrev = p.z;
+              if (p.z < zLo) zLo = p.z;
+              if (p.z > zHi) zHi = p.z;
+              seenT.add(Math.floor(p.x) + ',' + Math.floor(p.y));
+            }
+            zSpan = zHi - zLo;
+            zTiles = seenT.size;
+          }
+          results.push([`Living World S4 slice 7b (owner answer 9): a sand STREAK rides the ground under it — walked for 60 real pbAirStep frames at 5.2 tiles a second across ${zTiles} tiles whose ground really steps (a ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px span of groundZ at tile ${zPair ? zPair[0] + ',' + zPair[1] : '?'}), its z equalled groundZ at its CURRENT tile plus the offset it was spawned with on every single step (${zOff} off), and really followed the ground rather than sitting still (${zMoves} of 60 steps moved it, over a ${zSpan.toFixed(0)} px band). Before tonight z was absolute and pbAirStep advanced x and y and nothing else, so a streak that left the beach — which most of them do, 3-8 tiles of travel off a ribbon at most five wide — floated about 16 px over the sea or was drawn about 14 px inside the slope it crossed (7.md R2). The spawn offset is unchanged; only the datum under it moves`,
+            !!zPair && zOff === 0 && zMoves > 0 && zTiles > 1 && zSpan >= 16 &&
+            gameScript.indexOf('    p.z = groundZ(p.x, p.y) + (p.zo || 0);') > 0 &&
+            gameScript.indexOf('const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;') > 0 &&
+            gameScript.indexOf('particles.push({ x: sx0, y: sy0, z: groundZ(sx0, sy0) + szo, zo: szo,') > 0]);
         }
       } catch (e) { results.push(['Living World S4 slice 7b: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
