@@ -30,6 +30,12 @@ const drawOpsBy = Object.create(null);
    every canvas call the whole harness makes, and a rest parameter would
    allocate an array on each of them whether anything is recording or not. */
 let ellipseTrace = null;
+/* Slice 7b: the same recorder, but keeping each ellipse's CENTRE as well as
+   its two radii. The mist-freeze clause has to prove that two frames a whole
+   world-day apart put every puff in exactly the same place, which radii alone
+   cannot say. Additive and separate from ellipseTrace above, so every gate
+   that reads that array sees exactly what it saw before. */
+let ellipseXYTrace = null;
 /* World Check Fixes PART F: gradients and their colour stops, counted on
    their own two counters rather than through drawOps/drawOpsBy — gate F has
    to say "the sky gradient's colour stops were not drawn this frame", and
@@ -53,6 +59,8 @@ const ctx2d = new Proxy({}, {
         drawOps++; drawOpsBy[prop] = (drawOpsBy[prop] || 0) + 1;
         if (prop === 'ellipse' && ellipseTrace)
           ellipseTrace.push([arguments[2], arguments[3]]);
+        if (prop === 'ellipse' && ellipseXYTrace)
+          ellipseXYTrace.push([arguments[0], arguments[1], arguments[2], arguments[3]]);
       };
     return undefined;
   },
@@ -18600,13 +18608,13 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        the new truth instead, and each asserts MORE than it did before. ==== */
     {
       const W = window;
-      let qEpoch = null, qSeed = null, qDay0 = null, qWind = null, qPlayer = null, qRM = null, qWeather = null;
+      let qEpoch = null, qSeed = null, qDay0 = null, qWind = null, qPlayer = null, qRM = null, qWeather = null, qZoom = null;
       const qNow = W.Date.now;
       try {
         const qHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugSetDayT', 'debugWorldSeedSet', 'debugSetPlayer',
           'debugSetCam', 'debugSettingsInfo', 'setSetting', 'biomeAt', 'pbTexGen', 'pbLifeBuild', 'pbAirSpawn', 'pbTn',
           'windFrame', 'hash2', 'debugSetWeather', 'debugWeatherInfo', 'groundZ', 'heightAt', 'pbAirStep', 'pbLifeStepGull',
-          'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple'];
+          'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple', 'pbDrawAirLight', 'pbFrameStart', 'nightAlpha', 'debugSetZoom'];
         const qMissing = qHooks.filter(k => typeof W[k] !== 'function');
         if (qMissing.length) {
           results.push([`Living World S4 slice 7b: the hooks exist (missing: ${qMissing.join(', ')})`, false]);
@@ -18619,6 +18627,12 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           qRM = W.debugSettingsInfo().SETTINGS.reduceMotion;
           qWeather = W.debugWeatherInfo().force;
           W.debugSetWeather({ force: 'clear', update: true });
+          /* The zoom to hand back. There is no read-only zoom hook — debugSetZoom
+             both sets and reports — so this block restores the game's own
+             ZOOM_DEFAULT, which debugSetZoom reports, rather than guessing a
+             number. 1.6 is that default and is also the zoom this block
+             measures at, so the restore is exact. */
+          qZoom = W.debugSetZoom(1.6).ZOOM_DEFAULT;
           const srcQ = (name) => {
             const i = gameScript.indexOf('function ' + name + '(');
             if (i < 0) return '';
@@ -18835,6 +18849,89 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('    if (k > 0.33 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
             gameScript.indexOf('  if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
             gameScript.indexOf('const WIND_AMP = { full: 1, low: 0.5, off: 0 };') > 0]);
+
+          /* ---- 7b-6: the Dark Forest mist stops at Wind motion Off -------
+             Owner answer 2a, which settles the question slices 5, 6 and 7
+             each raised: "Wind motion: Off" stops the things the WIND PUSHES
+             and nothing else. Ground mist is one of them. 6.md measured that
+             it was not: `f.still` is reduce-motion only, so at Off the drift
+             fell to the 0.05 base — 53% of Full, not zero — and the 96-second
+             bank cycle went on fading banks in and re-rolling every puff.
+
+             Proved by DRAWING, not by reading the source. Two frames of the
+             real pbDrawAirLight are taken a whole world-day apart (600 s,
+             exactly DAY_LENGTH) with only the Dark Forest's switch on, deep
+             at night, and every ellipse the pass draws is recorded with its
+             centre. 600 s is chosen so the two frames share an identical
+             dayT — so `thick`, every alpha and every level bucket are the
+             same — while the mist's own clock advances 6.25 of its 96-second
+             cycles, which is what re-rolls a bank. At night there are no
+             shafts (the Forest is off) and no dapple (it goes out after
+             dark), and the glow mushrooms' ellipses are at fixed radii and
+             fixed positions with only their alpha breathing, so every
+             DIFFERENCE in this record belongs to the mist.
+
+             Three claims. At Off the two frames are byte-identical and the
+             mist is still THERE — the owner asked for it to stop, not to
+             vanish. At Full they differ, or the comparison would be proving
+             nothing. And Reduce motion still freezes it exactly as it did
+             before tonight, which is the parity half: this change adds a
+             condition, it does not move the old one. */
+          let kq = null;
+          for (let r = 0; r < 9000; r++) {
+            const tx = 60 + (r * 71) % (NQ - 120), ty = 60 + (r * 131) % (NQ - 120);
+            let n = 0;
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (W.biomeAt(tx + dx, ty + dy) === BQ.DARKFOREST) n++;
+            if (!kq || n > kq[2]) kq = [tx, ty, n];
+            if (n >= 200) break;
+          }
+          if (kq && kq[2] < 120) kq = null;
+          let mOffA = null, mOffB = null, mFullA = null, mFullB = null, mRmA = null, mRmB = null;
+          if (kq) {
+            W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: true, sand: false, coast: false } });
+            const VQ = W.debugSetZoom(1.6);
+            const VW = (VQ && VQ.viewW) || 1280, VH = (VQ && VQ.viewH) || 720;
+            qDay0 = qDay0 === null ? W.debugSetDayT(0.75) : (W.debugSetDayT(0.75), qDay0);
+            const airAt = (T, mode, rm) => {
+              W.setSetting('wind', mode);
+              W.setSetting('reduceMotion', !!rm);
+              W.Date.now = () => T;
+              W.debugSetPlayer({ x: kq[0], y: kq[1] }); W.debugSetCam(kq[0], kq[1]);
+              W.windFrame(T, 'clear');
+              W.pbFrameStart(T);
+              ellipseXYTrace = [];
+              try { W.pbDrawAirLight(kq[0] - 24, kq[0] + 24, kq[1] - 24, kq[1] + 24, T, VW, VH); } catch (e) { /* reported by the nulls below */ }
+              const tr = ellipseXYTrace || [];
+              ellipseXYTrace = null;
+              const A = W.debugPbAirInfo();
+              return { mist: A.mistPuffs, glow: A.glowShrooms, dap: A.dapples, shafts: A.shafts,
+                       dayT: A.frame.dayT, na: W.nightAlpha(A.frame.dayT), ell: tr.length,
+                       sig: tr.map(a => a.map(q => (+q).toFixed(3)).join(',')).sort().join(';') };
+            };
+            const T0 = 2e9;
+            mOffA = airAt(T0, 'off', false);
+            mOffB = airAt(T0 + 600000, 'off', false);
+            mFullA = airAt(T0, 'full', false);
+            mFullB = airAt(T0 + 600000, 'full', false);
+            mRmA = airAt(T0, 'full', true);
+            mRmB = airAt(T0 + 600000, 'full', true);
+            W.setSetting('reduceMotion', false);
+          }
+          const mFroze = !!mOffA && !!mOffB && mOffA.sig === mOffB.sig;
+          const mMoved = !!mFullA && !!mFullB && mFullA.sig !== mFullB.sig;
+          const mRmFroze = !!mRmA && !!mRmB && mRmA.sig === mRmB.sig;
+          results.push([`Living World S4 slice 7b (owner answer 2a): the Dark Forest's ground MIST stops at Wind motion Off — two real pbDrawAirLight frames exactly one world-day apart (600 s, so both share dayT ${mOffA ? mOffA.dayT.toFixed(4) : '?'} at nightAlpha ${mOffA ? mOffA.na.toFixed(2) : '?'} and every alpha and level bucket with it, while the mist's own 96-second bank clock advances 6.25 cycles) at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}, ${kq ? kq[2] : '?'} of 225 tiles), with only this biome's switch on so there are no shafts (${mOffA ? mOffA.shafts : '?'}) and no dapple after dark (${mOffA ? mOffA.dap : '?'}) and the only other ellipses in the pass are the glow mushrooms', whose centres and radii do not move: at OFF the two frames place every one of their ${mOffA ? mOffA.ell : '?'} ellipses identically (${mFroze}) and the mist is still THERE, ${mOffA ? mOffA.mist : '?'} puffs — the owner asked for it to stop, not to vanish; at FULL the same pair differs (${mMoved}, ${mFullA ? mFullA.ell : '?'} against ${mFullB ? mFullB.ell : '?'} ellipses and ${mFullA ? mFullA.mist : '?'} against ${mFullB ? mFullB.mist : '?'} puffs), which is what makes the Off comparison mean anything; and Reduce motion still freezes it exactly as it did before tonight (${mRmFroze}). Before tonight Off left the drift at the 0.05 base, 53% of Full rather than zero, and kept re-rolling every puff on the bank cycle (6.md). The tide, the Forest's dapple and its light shafts are deliberately NOT touched by this: the same owner answer keeps them moving at Off`,
+            !!kq && mFroze && mMoved && mRmFroze &&
+            !!mOffA && mOffA.mist > 0 && mOffB.mist > 0 && mOffA.ell > 0 &&
+            mOffA.shafts === 0 && mOffA.dap === 0 && mOffA.na >= 0.6 &&
+            Math.abs(mOffA.dayT - mOffB.dayT) < 1e-6 &&
+            gameScript.indexOf('const frz = still || !WIND.amp;') > 0 &&
+            gameScript.indexOf('const spd = frz ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;') > 0 &&
+            gameScript.indexOf('const age = frz ? CYC * 0.5 : (tS + cell.ph) % CYC, k = frz ? 0 : Math.floor((tS + cell.ph) / CYC) & 255;') > 0 &&
+            /* the three the same answer leaves alone, pinned so a later night
+               cannot quietly freeze them too */
+            gameScript.indexOf('const td = still ? 0 : PB_AIR_TIDE_A * Math.sin(th), td2 = still ? 0 : PB_AIR_TIDE_A * Math.sin(th - 0.6);') > 0 &&
+            gameScript.indexOf('const wet = still ? 0 : pbAirWet(th);') > 0]);
         }
       } catch (e) { results.push(['Living World S4 slice 7b: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
@@ -18845,6 +18942,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         try { if (qRM !== null) W.setSetting('reduceMotion', !!qRM); } catch (e) { /* the setting was already back */ }
         try { if (qEpoch !== null) W.debugSetDayT(null, qEpoch); } catch (e) { /* the world clock was already back */ }
         try { if (qPlayer) { W.debugSetPlayer({ x: qPlayer.x, y: qPlayer.y, hp: qPlayer.hp }); W.debugSetCam(qPlayer.x, qPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { if (qZoom !== null) W.debugSetZoom(qZoom); } catch (e) { /* the zoom was already back */ }
         try { W.debugSetWeather({ force: qWeather, update: true }); } catch (e) { /* the weather was already back */ }
         try { if (qSeed !== null) W.debugWorldSeedSet(qSeed); } catch (e) { /* the world was already back */ }
       }

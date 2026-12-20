@@ -24110,7 +24110,17 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
     const CELL = PB_AIR_MIST_CELL, CYC = PB_AIR_MIST_CYCLE;
     const c0x = Math.floor(minX / CELL) - 1, c1x = Math.floor(maxX / CELL) + 1, c0y = Math.floor(minY / CELL) - 1, c1y = Math.floor(maxY / CELL) + 1;
     const thick = 0.5 + 0.5 * Math.max(f.na, f.dusk);                // thicker at night and dawn
-    const spd = still ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;       // tiles a second, downwind
+    /* Living World S4 slice 7b step 6 (owner answer 2a, Sun 20 Dec 2026):
+       "Wind motion: Off" stops the things the wind PUSHES, and ground mist is
+       one of them. It used to stop only under Reduce motion (`still` is
+       reduce-motion only), so at Off the drift fell to the 0.05 base — 53% of
+       Full, not zero — and the 96-second bank cycle kept fading banks in and
+       re-rolling every puff (6.md). `frz` freezes both: no drift and no
+       re-forming. The tide, the Forest's dapple and its light shafts are
+       deliberately NOT touched — they keep moving at Off by the same answer,
+       and Reduce motion still stops everything as it did. */
+    const frz = still || !WIND.amp;
+    const spd = frz ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;         // tiles a second, downwind
     const mx = me ? me.x : -999, my = me ? me.y : -999;
     let n = 0;
     for (let cy = c0y; cy <= c1y && n < PB_AIR_MIST_CAP - 2; cy++) for (let cx = c0x; cx <= c1x && n < PB_AIR_MIST_CAP - 2; cx++) {
@@ -24125,7 +24135,7 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
         if (pbAirCells.size > 4000) pbAirCells.clear();
       }
       if (!cell.any) continue;
-      const age = still ? CYC * 0.5 : (tS + cell.ph) % CYC, k = still ? 0 : Math.floor((tS + cell.ph) / CYC) & 255;
+      const age = frz ? CYC * 0.5 : (tS + cell.ph) % CYC, k = frz ? 0 : Math.floor((tS + cell.ph) / CYC) & 255;
       const u = age / CYC, env = Math.sin(Math.PI * u);
       if (env < 0.06) continue;
       const bx = cx * CELL + hash2(cx, cy, 3811 + k * 7) * CELL, by = cy * CELL + hash2(cx, cy, 3813 + k * 7) * CELL;
