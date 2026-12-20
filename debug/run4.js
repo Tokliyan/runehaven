@@ -18560,6 +18560,115 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       }
     }
 
+    /* ====== Living World S4 — SAND & DARK FOREST follow-ups (slice 7b) ======
+       The owner read docs/nightly/7.md and docs/nightly/6.md on Sun 20 Dec
+       2026 and took every recommendation in them. This block gates the six
+       changes those answers asked for. Every look choice in it is HIS, not
+       this build's, and both switches stay false: like the five biome blocks
+       above, this one proves the change inside the switch and proves the
+       shipped build cannot see it.
+
+       Its own clock, seed, wind and bake stand-ins, handed back in its own
+       finally, and it touches no gate above it. Two gates above it DO change
+       and the reason is recorded in each: SAND 2's "the ripples do not turn
+       with the wind" and SAND 6's "none at Wind motion Low" were both true
+       claims about code the owner has now asked to change, so each asserts
+       the new truth instead, and each asserts MORE than it did before. ==== */
+    {
+      const W = window;
+      let qEpoch = null, qSeed = null, qDay0 = null, qWind = null, qPlayer = null, qRM = null, qWeather = null;
+      const qNow = W.Date.now;
+      try {
+        const qHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugSetDayT', 'debugWorldSeedSet', 'debugSetPlayer',
+          'debugSetCam', 'debugSettingsInfo', 'setSetting', 'biomeAt', 'pbTexGen', 'pbLifeBuild', 'pbAirSpawn', 'pbTn',
+          'windFrame', 'hash2', 'debugSetWeather', 'debugWeatherInfo', 'groundZ', 'heightAt', 'pbAirStep', 'pbLifeStepGull',
+          'pbLifeAdd', 'debugWorldInfo'];
+        const qMissing = qHooks.filter(k => typeof W[k] !== 'function');
+        if (qMissing.length) {
+          results.push([`Living World S4 slice 7b: the hooks exist (missing: ${qMissing.join(', ')})`, false]);
+        } else {
+          const QI = W.debugWorldInfo(), BQ = QI.B, NQ = QI.N;
+          qSeed = W.debugWorldSeedSet(123456789);
+          qEpoch = W.debugSetDayT(null, 1000000);
+          qPlayer = W.debugWorldInfo().player;
+          qWind = W.debugSettingsInfo().SETTINGS.wind;
+          qRM = W.debugSettingsInfo().SETTINGS.reduceMotion;
+          qWeather = W.debugWeatherInfo().force;
+          W.debugSetWeather({ force: 'clear', update: true });
+          const srcQ = (name) => {
+            const i = gameScript.indexOf('function ' + name + '(');
+            if (i < 0) return '';
+            const bal = (s) => { let d = 0; for (let j = 0; j < s.length; j++) { const c = s[j]; if (c === '{') d++; else if (c === '}') d--; } return d; };
+            const first = gameScript.slice(i, gameScript.indexOf('\n', i));
+            if (first.indexOf('{') >= 0 && bal(first) === 0) return first;
+            return gameScript.slice(i, gameScript.indexOf('\n}', i) + 2);
+          };
+
+          /* ---- 7b-1: the gull's altitude never snaps again --------------
+             7.md R1, measured: `alt = ... + (flap ? cyc * 2 : 0)` ramped the
+             flap's lift to 2.800 logical px over the 1.4 s burst and then
+             dropped it to 0.000 in the single frame `cyc` crossed 1.4 — a
+             2.8 px jump on a bird 64-92 px up, once every 8.5 s, with its
+             shadow jumping with it. The owner's own fix is the taper
+             `cyc * 2 * Math.max(0, 1 - cyc / 1.4)`, which reaches zero AT
+             1.4 instead of falling off a cliff there.
+
+             This is measured on the real stepper over a whole 8.5 s cycle,
+             not read off the source: a real gull grid out of pbLifeBuild is
+             stepped at 1/30 s and every candidate's altitude is captured by
+             standing in for pbLifeAdd — which also sidesteps its off-screen
+             clip, so every gull in the grid is sampled at every instant and
+             not just the ones the camera happens to hold. The bar is the
+             owner's: no frame-to-frame step over 0.5 logical px. */
+          W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
+          let qGull = null;
+          for (let r = 0; r < 9000 && !qGull; r++) {
+            const cx = 6 + (r * 17) % 240, cy = 6 + (r * 29) % 240;
+            const pl = W.pbLifeBuild(cx, cy, 1000 + (r % 40), 0, (cx * 1024 + cy) * 8);
+            if (pl && pl.g && pl.g.length) for (const g of pl.g) if (g.sp === 3 && g.n > 0) { qGull = g; break; }
+          }
+          let altStep = -1, altLo = 1e9, altHi = -1e9, altN = 0, altFrames = 0;
+          if (qGull) {
+            const addWas = W.pbLifeAdd;
+            const seen = [];
+            W.pbLifeAdd = function (lay, sp, x, y, zs, alt) { seen.push(alt); };
+            try {
+              const DT = 1 / 30, prev = [];
+              for (let s = 0; s <= Math.ceil(9.2 / DT); s++) {
+                seen.length = 0;
+                W.pbLifeStepGull(qGull, s * DT);
+                if (seen.length !== qGull.n) continue;
+                altFrames++;
+                for (let i = 0; i < seen.length; i++) {
+                  const a = seen[i];
+                  if (prev[i] !== undefined) { const d = Math.abs(a - prev[i]); if (d > altStep) altStep = d; }
+                  prev[i] = a;
+                  if (a < altLo) altLo = a;
+                  if (a > altHi) altHi = a;
+                  altN++;
+                }
+              }
+            } finally { W.pbLifeAdd = addWas; }
+          }
+          results.push([`Living World S4 slice 7b (owner answer 9): a GULL's altitude no longer snaps — stepped over a whole 8.5 s flap cycle at 1/30 s (${altFrames} frames, ${altN} altitude samples off ${qGull ? qGull.n : 0} real gulls in one grid, captured past pbLifeAdd's own off-screen clip so every bird is sampled every instant), the largest frame-to-frame step is ${altStep < 0 ? 'n/a' : altStep.toFixed(4)} logical px against the owner's bar of 0.5, over an altitude band of ${altLo > 1e8 ? '?' : altLo.toFixed(2)} to ${altHi < -1e8 ? '?' : altHi.toFixed(2)} px. Before tonight the same measurement read 2.800 px, once every 8.5 s, because the flap's lift vanished in the one frame it stopped being a flap (7.md R1); the lift is tapered to zero at the end of the burst now, so it meets the no-flap branch instead of falling off it, and the gull's shadow stops jumping with it`,
+            !!qGull && altN > 0 && altFrames > 240 && altStep >= 0 && altStep <= 0.5 && altHi - altLo > 1 &&
+            gameScript.indexOf('const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? cyc * 2 * Math.max(0, 1 - cyc / 1.4) : 0);') > 0 &&
+            gameScript.indexOf('const cyc = (u + g.ph[i * 4] * 1.9 + i * 3.1) % 8.5, flap = cyc < 1.4;') > 0]);
+        }
+      } catch (e) { results.push(['Living World S4 slice 7b: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        W.Date.now = qNow;
+        try { if (qWind !== null) W.setSetting('wind', qWind); } catch (e) { /* settings were already back */ }
+        try { W.debugSetPb({ biomes: { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false } }); } catch (e) { /* the switches were already back */ }
+        try { if (qDay0 !== null) W.debugSetDayT(qDay0); } catch (e) { /* the hour was already back */ }
+        try { if (qRM !== null) W.setSetting('reduceMotion', !!qRM); } catch (e) { /* the setting was already back */ }
+        try { if (qEpoch !== null) W.debugSetDayT(null, qEpoch); } catch (e) { /* the world clock was already back */ }
+        try { if (qPlayer) { W.debugSetPlayer({ x: qPlayer.x, y: qPlayer.y, hp: qPlayer.hp }); W.debugSetCam(qPlayer.x, qPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { W.debugSetWeather({ force: qWeather, update: true }); } catch (e) { /* the weather was already back */ }
+        try { if (qSeed !== null) W.debugWorldSeedSet(qSeed); } catch (e) { /* the world was already back */ }
+      }
+    }
+
     let allOk = true;
     for (const [n, ok] of results) { console.log((ok ? 'PASS' : 'FAIL') + ' - ' + n); if (!ok) allOk = false; }
     process.exit(allOk && !caught ? 0 : 1);

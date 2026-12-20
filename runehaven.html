@@ -23275,7 +23275,13 @@ function pbLifeStepGull(g, u) {
     const x = g.x + R * c, y = g.y + R * rt * s;
     const vx = -R * s * g.w, vy = R * rt * c * g.w, sdx = vx - vy;
     const cyc = (u + g.ph[i * 4] * 1.9 + i * 3.1) % 8.5, flap = cyc < 1.4;
-    const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? cyc * 2 : 0);
+    /* Living World S4 slice 7b step 1 (owner, Sun 20 Dec 2026): the flap's lift
+       is TAPERED to zero at the end of the burst. It used to be `cyc * 2`, which
+       ramped to 2.8 px over the 1.4 s flap and then vanished in the one frame
+       `flap` went false — a 2.800 px altitude snap every 8.5 s, with the gull's
+       shadow jumping with it (7.md R1). The factor is zero at cyc 1.4, so the
+       term now meets the no-flap branch instead of falling off it. */
+    const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? cyc * 2 * Math.max(0, 1 - cyc / 1.4) : 0);
     const fr = flap ? 1 + ((((pbLife_Ts * 5.5 + i) | 0)) & 1) : 0;
     pbLifeAdd(1, PB_LIFE_GULL, x, y, pbLifeSurfZ(x, y), alt, fr, sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
   }
