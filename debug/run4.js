@@ -18927,13 +18927,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              dayT — so `thick`, every alpha and every level bucket are the
              same — while the mist's own clock advances 6.25 of its 96-second
              cycles, which is what re-rolls a bank. At night and with only
-             this switch on, every ellipse in the record belongs to the mist
-             and the clause proves that rather than assuming it: there are no
-             shafts (the Forest is off), no dapple (it goes out after dark),
-             and the count comes out at exactly four per puff, which is the
-             four flat rings the mist draws for its soft edge. Measured
-             standalone before this clause was written: 18 puffs, 72
-             ellipses, nothing else in the pass.
+             this switch on, every ellipse in the record belongs to the mist,
+             and the clause PROVES that rather than assuming it: the count
+             comes out at exactly four per puff, which is the four flat rings
+             the mist draws for its soft edge, so nothing else in the pass
+             drew one. The shaft tally is read too and is zero, since the
+             Forest is off. The DAPPLE tally is reported but deliberately not
+             asserted on: `pbDrawAirLight` zeroes `st.shafts` and `st.mist` at
+             its top and does not own `st.dapples` — the dapple is drawn in
+             the ground pass — so that counter carries whatever an earlier
+             clause in this file left in it and would be the wrong instrument
+             here. The four-rings-per-puff identity is the right one, and it
+             is the one that fails if anything else draws.
 
              Three claims. At Off the two frames are byte-identical and the
              mist is still THERE — the owner asked for it to stop, not to
@@ -18995,11 +19000,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const mFroze = !!mOffA && !!mOffB && mOffA.sig === mOffB.sig;
           const mMoved = !!mFullA && !!mFullB && mFullA.sig !== mFullB.sig;
           const mRmFroze = !!mRmA && !!mRmB && mRmA.sig === mRmB.sig;
-          results.push([`Living World S4 slice 7b (owner answer 2a): the Dark Forest's ground MIST stops at Wind motion Off — two real pbDrawAirLight frames exactly one world-day apart (600 s, so both share dayT ${mOffA ? mOffA.dayT.toFixed(4) : '?'} at nightAlpha ${mOffA ? mOffA.na.toFixed(2) : '?'} and every alpha and level bucket with it, while the mist's own 96-second bank clock advances 6.25 cycles) at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}, ${kq ? kq[2] : '?'} of 225 tiles), with only this biome's switch on so there are no shafts (${mOffA ? mOffA.shafts : '?'}) and no dapple after dark (${mOffA ? mOffA.dap : '?'}) and the only other ellipses in the pass are the glow mushrooms', whose centres and radii do not move: at OFF the two frames place every one of their ${mOffA ? mOffA.ell : '?'} ellipses identically (${mFroze}) — and those ellipses are the mist and nothing else, exactly four rings for each of its ${mOffA ? mOffA.mist : '?'} puffs — and the mist is still THERE — the owner asked for it to stop, not to vanish; at FULL the same pair differs (${mMoved}, ${mFullA ? mFullA.ell : '?'} against ${mFullB ? mFullB.ell : '?'} ellipses and ${mFullA ? mFullA.mist : '?'} against ${mFullB ? mFullB.mist : '?'} puffs), which is what makes the Off comparison mean anything; and Reduce motion still freezes it exactly as it did before tonight (${mRmFroze}). Before tonight Off left the drift at the 0.05 base, 53% of Full rather than zero, and kept re-rolling every puff on the bank cycle (6.md). The tide, the Forest's dapple and its light shafts are deliberately NOT touched by this: the same owner answer keeps them moving at Off`,
+          results.push([`Living World S4 slice 7b (owner answer 2a): the Dark Forest's ground MIST stops at Wind motion Off — two real pbDrawAirLight frames exactly one world-day apart (600 s, so both share dayT ${mOffA ? mOffA.dayT.toFixed(4) : '?'} at nightAlpha ${mOffA ? mOffA.na.toFixed(2) : '?'} and every alpha and level bucket with it, while the mist's own 96-second bank clock advances 6.25 cycles) at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}, ${kq ? kq[2] : '?'} of 225 tiles), with only this biome's switch on so there are no shafts (${mOffA ? mOffA.shafts : '?'}; the dapple's own tally reads ${mOffA ? mOffA.dap : '?'} but belongs to the ground pass, not to this one, so it is reported and not asserted on): at OFF the two frames place every one of their ${mOffA ? mOffA.ell : '?'} ellipses identically (${mFroze}) — and those ellipses are the mist and nothing else, exactly four rings for each of its ${mOffA ? mOffA.mist : '?'} puffs — and the mist is still THERE — the owner asked for it to stop, not to vanish; at FULL the same pair differs (${mMoved}, ${mFullA ? mFullA.ell : '?'} against ${mFullB ? mFullB.ell : '?'} ellipses and ${mFullA ? mFullA.mist : '?'} against ${mFullB ? mFullB.mist : '?'} puffs), which is what makes the Off comparison mean anything; and Reduce motion still freezes it exactly as it did before tonight (${mRmFroze}). Before tonight Off left the drift at the 0.05 base, 53% of Full rather than zero, and kept re-rolling every puff on the bank cycle (6.md). The tide, the Forest's dapple and its light shafts are deliberately NOT touched by this: the same owner answer keeps them moving at Off`,
             !!kq && mFroze && mMoved && mRmFroze &&
             !!mOffA && mOffA.mist > 0 && mOffB.mist > 0 && mOffA.ell > 0 &&
             mOffA.ell === mOffA.mist * 4 && mOffB.ell === mOffB.mist * 4 &&
-            mOffA.shafts === 0 && mOffA.dap === 0 && mOffA.na >= 0.6 &&
+            mOffA.shafts === 0 && mOffA.na >= 0.6 &&
             Math.abs(mOffA.dayT - mOffB.dayT) < 1e-6 &&
             gameScript.indexOf('const frz = still || !WIND.amp;') > 0 &&
             gameScript.indexOf('const spd = frz ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;') > 0 &&
