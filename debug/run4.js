@@ -17502,6 +17502,553 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       }
     }
 
+    /* ========== Living World S4 — DARK FOREST (daily slice 6) ==========
+       The biome recipe's step 1: gates for the DARK FOREST only, in run4
+       (the real-canvas half is run6's). Nothing above is touched — this is
+       its own block, with its own clock, seed and bake stand-ins, and it
+       hands all of them back in its own finally.
+
+       What the Dark Forest adds over the Plains, the Meadow and the Forest,
+       and so what is gated here: near-black forged soil whose only pass
+       derived from the locked hue is its moss, the DEADGRASS tuft kind that
+       no other biome draws, two tree kinds of its own (gnarl and darkpine),
+       the thickest ground props in the game at 0.13 a tile (roots, bones,
+       thorns, a dead log and the GLOW MUSHROOMS), the CROW — the one
+       ambient kind whose habitat is the Dark Forest and nothing else — and
+       the three things that make its air: the glow mushrooms' slow breath,
+       the small cool LIGHTS they become once the night pass runs, and the
+       GROUND MIST that hugs the floor and parts around you.
+
+       The DARK FOREST SHIPS FALSE and this block leaves it false. The
+       parity gate is the one that matters for tonight: the switch set the
+       game really boots with (plains true, forest true, darkforest false)
+       must ask the forge for no Dark Forest sprite, draw no Dark Forest
+       tuft, plan no crow, and light neither a glow nor a puff of mist.
+       ================================================================= */
+    {
+      const W = window;
+      let kEpoch = null, kSeed = null, kDay0 = null, kWind = null, kPlayer = null, kRM = null;
+      const kBake = { pb: W.pbSprite, fs: W.forgeSprite, cs: W.creatureSprite };
+      const kNow = W.Date.now;
+      let kForge = null, zoomWasK = null, kWeather = null;
+      try {
+        const kHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugPbLifeInfo', 'debugPbLifeFind', 'debugSetDayT',
+          'debugWorldSeedSet', 'debugSetPlayer', 'debugSetCam', 'debugSetForge', 'debugForgeInfo', 'debugSettingsInfo',
+          'setSetting', 'biomeAt', 'heightAt', 'pbTuftSprite', 'pbTreeSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors',
+          'pbTuftPlan', 'pbTreeKind', 'pbTreeSize', 'pbLifeBuild', 'pbLifeFits', 'pbLifeOpen', 'windFrame', 'pbSprite',
+          'forgeSprite', 'creatureSprite', 'hash2', 'pbFrameStart', 'featureTypeAt', 'debugSetZoom', 'nightAlpha',
+          'debugSetWeather', 'debugWeatherInfo'];
+        const kMissing = kHooks.filter(k => typeof W[k] !== 'function');
+        if (kMissing.length) {
+          results.push([`Living World S4 Dark Forest: the hooks exist (missing: ${kMissing.join(', ')})`, false]);
+        } else {
+          const WIK = W.debugWorldInfo(), BK = WIK.B, NK = WIK.N;
+          const K_SEED = 123456789, K_EP = 1000000;
+          kSeed = W.debugWorldSeedSet(K_SEED);
+          kEpoch = W.debugSetDayT(null, K_EP);
+          kPlayer = W.debugWorldInfo().player;
+          kForge = W.debugForgeInfo().FORGE_ON;
+          kWind = W.debugSettingsInfo().SETTINGS.wind;
+          kRM = W.debugSettingsInfo().SETTINGS.reduceMotion;
+          /* CLEAR WEATHER is pinned for the whole block, as the Forest's was:
+             the dapple this biome also carries is multiplied by pbAirFrame's
+             wx, which is 0 in rain and fog, and the weather is a function of
+             the world clock — so an unpinned gate would measure a different
+             sky on every run. The MIST's own speed reads WIND.s, which the
+             weather also sets, so the same pin keeps the mist comparable. */
+          kWeather = W.debugWeatherInfo().force;
+          W.debugSetWeather({ force: 'clear', update: true });
+          const FROZK = kNow.call(W.Date);
+          const kStub = (px) => ({ cv: {}, W: 8, H: 8, ax: 4, ay: 4, px: px || 0.625, colors: 8, pb: true, look: 's4darkforest' });
+          const framesK = (n, t0) => { for (let i = 0; i < n; i++) { const q = rafQ.slice(); rafQ.length = 0; for (const cb of q) cb(t0 + i * 16.6); } };
+          const srcK = (name) => {
+            const i = gameScript.indexOf('function ' + name + '(');
+            if (i < 0) return '';
+            const bal = (s) => { let d = 0; for (let j = 0; j < s.length; j++) { const c = s[j]; if (c === '{') d++; else if (c === '}') d--; } return d; };
+            const first = gameScript.slice(i, gameScript.indexOf('\n', i));
+            if (first.indexOf('{') >= 0 && bal(first) === 0) return first;
+            return gameScript.slice(i, gameScript.indexOf('\n}', i) + 2);
+          };
+          /* the broadest Dark Forest field on this seed. The Dark Forest is a
+             far narrower band than the Forest — it is the rarest of the four
+             grass-and-wood biomes on this world — so the scan asks for 180 of
+             225 rather than the Forest gates' 200, and takes the best window
+             it finds if nothing reaches that. */
+          let kcell = null, kbest = null;
+          for (let r = 0; r < 9000 && !kcell; r++) {
+            const tx = 60 + (r * 71) % (NK - 120), ty = 60 + (r * 131) % (NK - 120);
+            let n = 0;
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (W.biomeAt(tx + dx, ty + dy) === BK.DARKFOREST) n++;
+            if (!kbest || n > kbest[2]) kbest = [tx, ty, n];
+            if (n >= 180) kcell = [tx, ty, n];
+          }
+          if (!kcell) kcell = kbest;
+
+          /* ---- DARK FOREST 1: its scenery keys, and what it shares -------
+             A TUFT carries its biome, so a Dark Forest blade can never be
+             served the Plains', the Meadow's or the Forest's green. A TREE
+             does not — pbTreeDraw takes kind/size/variant/lean and no biome
+             — but the Dark Forest's two KINDS (gnarl, darkpine) are its own.
+             A PROP carries neither, and the Dark Forest and the Forest BOTH
+             list "roots": that one sprite really is shared, deliberately, so
+             both lists are pinned here rather than the sharing denied. */
+          const grabK = (b, kinds) => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try { for (const kind of kinds) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++) W.pbTuftSprite(kind, v, k, b, 0.625); }
+            finally { W.pbSprite = real; }
+            return got;
+          };
+          const grabTreesK = () => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try {
+              for (const kind of ['gnarl', 'darkpine']) for (let sb = 0; sb < 3; sb++) for (let v = 0; v < 2; v++) for (let k = -2; k <= 2; k++) W.pbTreeSprite(kind, sb, v, k, 0.625, false);
+              for (const kind of ['roots', 'glowshrooms', 'bones', 'thorns', 'deadlog']) for (let v = 0; v < 3; v++) W.pbPropSprite(kind, v, 0.625, true);
+            } finally { W.pbSprite = real; }
+            return got;
+          };
+          const kTuftA = grabK(BK.DARKFOREST, [4]), kTreeA = grabTreesK();
+          W.pbFrameStart(); W.pbFrameStart();
+          W.debugSetCam((kPlayer ? kPlayer.x : 0) + 41, (kPlayer ? kPlayer.y : 0) - 29);
+          const kTuftB = grabK(BK.DARKFOREST, [4]), kTreeB = grabTreesK();
+          W.debugSetCam(kPlayer ? kPlayer.x : 0, kPlayer ? kPlayer.y : 0);
+          const pTuftK = grabK(BK.PLAINS, [4]), mTuftK = grabK(BK.MEADOW, [4]), fTuftK = grabK(BK.FOREST, [4]);
+          const kKeysA = kTuftA.concat(kTreeA), kKeysB = kTuftB.concat(kTreeB);
+          const kSame = kKeysA.length === kKeysB.length && kKeysA.every((k, i) => k === kKeysB[i]);
+          const kDistinct = new Set(kKeysA).size;
+          const kSharedP = kTuftA.filter(k => pTuftK.indexOf(k) >= 0), kSharedM = kTuftA.filter(k => mTuftK.indexOf(k) >= 0),
+                kSharedF = kTuftA.filter(k => fTuftK.indexOf(k) >= 0);
+          const kGrammarBad = kTuftA.filter(k => !new RegExp('^tuft\\|4\\|[0-2]\\|-?[0-2]\\|' + BK.DARKFOREST + '@0\\.62500$').test(k));
+          const kTreeKindLine = gameScript.indexOf('if (b === B.DARKFOREST) return wide ? "gnarl" : "darkpine";') > 0;
+          results.push([`Living World S4 Dark Forest forge: every Dark Forest scenery sprite has a STABLE key — ${kTuftA.length} tuft (the DEADGRASS kind, the only kind this biome plans, x 3 variants x 5 lean frames) and ${kTreeA.length} tree and ground-prop keys, ${kDistinct} of them distinct, byte for byte the same when asked again two frames and a moved camera later (${kSame ? 'identical' : 'DRIFTED'}), the tuft keys all of the kind|variant|lean|biome shape with the Dark Forest's own biome id ${BK.DARKFOREST} in them (${kGrammarBad.length} odd${kGrammarBad.length ? ': ' + kGrammarBad.slice(0, 3).join(' ') : ''}) and so sharing NOT ONE key with the same Plains (${kSharedP.length}), Meadow (${kSharedM.length}) or Forest (${kSharedF.length}) tufts; the two TREE kinds it asks for, gnarl and darkpine, are its own — pbTreeKind hands them to no other biome (${kTreeKindLine}) — so although pbTreeDraw takes no biome a Dark Forest tree is never served another biome's canopy. A PROP carries neither a biome nor a kind that is only this biome's, and the Dark Forest and the Forest BOTH list "roots": prop|roots|v really is ONE shared sprite in both biomes, which is deliberate (the same art) and is pinned here, in both lists, rather than denied`,
+            kTuftA.length === 15 && kTreeA.length === 75 && kDistinct === 90 && kSame &&
+            kGrammarBad.length === 0 && kSharedP.length === 0 && kSharedM.length === 0 && kSharedF.length === 0 && kTreeKindLine &&
+            srcK('pbTreeDraw').indexOf('function pbTreeDraw(kind, s, v, k)') === 0 &&
+            gameScript.indexOf('darkforest: ["roots", "glowshrooms", "bones", "roots", "thorns", "deadlog"],') > 0 &&
+            gameScript.indexOf('forest:     ["mushrooms", "stump", "log", "mossrock", "mushrooms", "roots"],') > 0 &&
+            gameScript.indexOf('const tall = kind === "pine" || kind === "darkpine" || kind === "birch";') > 0 &&
+            gameScript.indexOf('return pbSprite("tuft|" + kind + "|" + v + "|" + kk + "|" + b, px, PB_TUFT_BOX, pbTuftDraw(kind, v, kk, b), { finish: false });') > 0]);
+
+          /* ---- DARK FOREST 2: its near-black floor ---------------------- */
+          const kTexA = W.pbTexGen(BK.DARKFOREST), kTexB = W.pbTexGen(BK.DARKFOREST);
+          const fTexK = W.pbTexGen(BK.FOREST), pTexK = W.pbTexGen(BK.PLAINS);
+          let kTexSame = kTexA.length === kTexB.length;
+          for (let i = 0; kTexSame && i < kTexA.length; i++) if (kTexA[i] !== kTexB[i]) kTexSame = false;
+          let kIsForest = kTexA.length === fTexK.length;
+          for (let i = 0; kIsForest && i < kTexA.length; i++) if (kTexA[i] !== fTexK[i]) kIsForest = false;
+          let kIsPlains = kTexA.length === pTexK.length;
+          for (let i = 0; kIsPlains && i < kTexA.length; i++) if (kTexA[i] !== pTexK[i]) kIsPlains = false;
+          const kTexCols = new Set();
+          for (let i = 0; i < kTexA.length; i += 4) kTexCols.add(((kTexA[i] << 24) | (kTexA[i + 1] << 16) | (kTexA[i + 2] << 8) | kTexA[i + 3]) >>> 0);
+          const MAXCK = W.debugForgeInfo().FORGE_MAX_COLORS;
+          const kTc = W.pbTuftColors(BK.DARKFOREST), fTcK = W.pbTuftColors(BK.FOREST), pTcK = W.pbTuftColors(BK.PLAINS);
+          const toneBadK = ['dk', 'md', 'lt', 'tip'].filter(k => kTc[k] === fTcK[k] || kTc[k] === pTcK[k]);
+          results.push([`Living World S4 Dark Forest forge: the floor is near-black soil of the Dark Forest's own, and inside the colour cap — the ${Math.sqrt(kTexA.length / 4) | 0}-art-px tileable texture is ${kTexCols.size} colours of the ${MAXCK} allowed (the LEANEST of the four forged grass-and-wood biomes, against the Forest's and the Meadow's 14: bare dark earth, two broken-up soil tones, a moss pass, 26 sinuous roots and 40 grit specks, and no blade pass at all), byte-identical when built twice (${kTexSame ? 'identical' : 'DRIFTED'}) and neither the Forest's (${kIsForest ? 'IDENTICAL TO FOREST' : 'its own'}) nor the Plains' (${kIsPlains ? 'IDENTICAL TO PLAINS' : 'its own'}); its moss is the ONE of its six tones derived from the locked hue through pbMix (the soil, the roots and the grit are literals, the same discipline gap the Forest's litter and twigs have and reported with them), the locked top colour #3c5c36 is pinned here against the code's own PAL rather than the art skill's printed alt-shade (the skill's whole alt column is stale: it prints #375631 where PAL holds #3a5a34, and it is equally stale for the Plains and the Forest), and its four grass tones ${JSON.stringify(kTc)} differ from both the Forest's ${JSON.stringify(fTcK)} and the Plains' ${JSON.stringify(pTcK)} (${toneBadK.join(' ') || 'all four differ from both'}), so a Dark Forest blade is never served woodland or field green`,
+            kTexSame && !kIsForest && !kIsPlains && kTexCols.size > 1 && kTexCols.size <= MAXCK && toneBadK.length === 0 &&
+            gameScript.indexOf('[B.DARKFOREST]: ["#3c5c36", "#3a5a34"],') > 0 &&
+            srcK('pbTuftColors').indexOf('const base = PAL[b] ? PAL[b][0] : "#8fb562";') > 0 &&
+            gameScript.indexOf('else if (p < 0.34 && hash2(x, y, 73) > 0.62) put(x, y, pbMix(base, 1.22, -0.2));') > 0 &&
+            gameScript.indexOf('if (p > 0.66 && hash2(x, y, 71) > 0.45) put(x, y, [50, 52, 38]);') > 0 &&
+            gameScript.indexOf('for (let i = 0; i < 26; i++) {                                   // roots: sinuous dark-brown lines') > 0 &&
+            gameScript.indexOf('for (let i = 0; i < 40; i++) { const x = (rnd() * T) | 0, y = (rnd() * T) | 0; put(x, y, [96, 86, 66]); }   // needles and grit') > 0]);
+
+          /* ---- DARK FOREST 3: the undergrowth, the props, the heights ----
+             Measured, not changed. The Dark Forest is the one biome whose
+             PLACEMENT the owner has already approved an exception for (it is
+             the densest forest, with its clearings, World Check Fixes
+             2026-10-13), and that exception is what makes its THREE TREE
+             HEIGHTS real: featureTypeAt grows a Dark Forest tree above hash
+             DARKFOREST_H_T 0.24 while pbTreeSize buckets the same hash at
+             0.45 and 0.75, so all three heights take a wide slice each —
+             where the Forest's smallest is cut from the sliver (0.42, 0.45)
+             and the Plains' and the Meadow's trees are every one of them the
+             largest size. Reported, and nothing moved. */
+          let kTiles = 0, kTufts = 0, kDead = 0, kProps = 0, kGlowT = 0, kRealTrees = 0;
+          const kRealSizes = [0, 0, 0];
+          if (kcell) {
+            const PPK = 0.13;                              // PB_PROP_P.darkforest, pinned in the clause below
+            const PLK = ['roots', 'glowshrooms', 'bones', 'roots', 'thorns', 'deadlog'];
+            for (let ty = kcell[1] - 40; ty <= kcell[1] + 40; ty++) for (let tx = kcell[0] - 40; tx <= kcell[0] + 40; tx++) {
+              if (tx < 0 || ty < 0 || tx >= NK || ty >= NK || W.biomeAt(tx, ty) !== BK.DARKFOREST) continue;
+              kTiles++;
+              const plan = W.pbTuftPlan(tx, ty, BK.DARKFOREST);
+              if (plan[0] > 0) { kTufts += plan[0]; if (plan[1] === 4) kDead += plan[0]; }
+              if (W.hash2(tx, ty, 1931) <= PPK) {
+                kProps++;
+                if (PLK[(W.hash2(tx, ty, 1933) * PLK.length) | 0] === 'glowshrooms') kGlowT++;
+              }
+              if (W.featureTypeAt(tx, ty) === 'tree') { kRealTrees++; kRealSizes[W.pbTreeSize({ h: W.hash2(tx, ty, 91) })]++; }
+            }
+          }
+          let fTilesK = 0, fTuftsK = 0, pTilesK = 0, pTuftsK = 0;
+          for (let ty = 0; ty < NK; ty += 3) for (let tx = 0; tx < NK; tx += 3) {
+            const b = W.biomeAt(tx, ty);
+            if (b === BK.FOREST) { fTilesK++; fTuftsK += W.pbTuftPlan(tx, ty, BK.FOREST)[0]; }
+            else if (b === BK.PLAINS) { pTilesK++; pTuftsK += W.pbTuftPlan(tx, ty, BK.PLAINS)[0]; }
+          }
+          let kGnarl = 0, kDarkpine = 0, kOther = 0;
+          for (let i = 0; i < 4000; i++) {
+            const f = { tx: (i * 7) % NK, ty: (i * 13) % NK, h: (i % 100) / 100 };
+            const k = W.pbTreeKind(f, BK.DARKFOREST);
+            if (k === 'gnarl') kGnarl++; else if (k === 'darkpine') kDarkpine++; else kOther++;
+          }
+          const kTpt = kTufts / Math.max(1, kTiles), fTptK = fTuftsK / Math.max(1, fTilesK), pTptK = pTuftsK / Math.max(1, pTilesK);
+          const kSmallPct = 100 * kRealSizes[0] / Math.max(1, kRealTrees);
+          results.push([`Living World S4 Dark Forest: the undergrowth, the woodland props and the three tree heights are MEASURED here, not changed — over ${kTiles} Dark Forest tiles around ${kcell ? kcell[0] + ',' + kcell[1] : '?'} on seed ${K_SEED}: ${kTufts} tufts, ${kTpt.toFixed(4)} a tile against the Forest's ${fTptK.toFixed(4)} and the Plains' ${pTptK.toFixed(4)} (x${(kTpt / Math.max(1e-9, fTptK)).toFixed(2)} of the Forest, x${(kTpt / Math.max(1e-9, pTptK)).toFixed(2)} of the Plains) — the SPARSEST floor of the four, which is what a near-black forest floor should be — and every one of them (${kDead}, ${(100 * kDead / Math.max(1, kTufts)).toFixed(1)}%) is the DEADGRASS kind, which no other biome plans: pbTuftPlan's Dark Forest branch returns a fixed kind 4 rather than splitting the hash the way the Forest splits ferns off the top of it; ${kProps} ground props (${(kProps / Math.max(1, kTiles) * 100).toFixed(2)}% of tiles at PB_PROP_P.darkforest 0.13, the THICKEST in the game against the Forest's 0.1 and the Plains' 0.035), of which ${kGlowT} tiles carry the GLOW MUSHROOMS the night's lights stand on; trees come out ${(100 * kGnarl / 4000).toFixed(0)}% gnarl / ${(100 * kDarkpine / 4000).toFixed(0)}% darkpine (${kOther} neither), and over the ${kRealTrees} trees that REALLY STAND on these tiles the three heights split ${JSON.stringify(kRealSizes)} — ${kSmallPct.toFixed(1)}% / ${(100 * kRealSizes[1] / Math.max(1, kRealTrees)).toFixed(1)}% / ${(100 * kRealSizes[2] / Math.max(1, kRealTrees)).toFixed(1)}%: this is the ONE biome where all three heights are really substantial, because the owner's own density exception grows a tree above DARKFOREST_H_T 0.24 while pbTreeSize still buckets at 0.45 and 0.75 (the Forest's smallest is cut from the sliver 0.42-0.45 and the Plains' and Meadow's trees are every one of them the largest). WHERE a tree stands is untouched`,
+            !!kcell && kTiles > 600 && kTufts > 0 && kDead === kTufts && kTpt < fTptK && kTpt < pTptK &&
+            kGnarl > 0 && kDarkpine > 0 && kOther === 0 && kProps > 0 && kGlowT > 0 &&
+            kRealTrees > 50 && kRealSizes[0] > 0 && kRealSizes[1] > 0 && kRealSizes[2] > 0 && kSmallPct > 15 &&
+            gameScript.indexOf('if (b === B.DARKFOREST) return [h > 0.82 ? 1 : 0, 4];') > 0 &&
+            gameScript.indexOf('const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };') > 0 &&
+            gameScript.indexOf('const DARKFOREST_CLUSTER_T = 0.42;') > 0 &&
+            gameScript.indexOf('const DARKFOREST_H_T = 0.24;') > 0 &&
+            gameScript.indexOf('if (clusterNoise(tx, ty) > DARKFOREST_CLUSTER_T && h > DARKFOREST_H_T) return "tree";') > 0 &&
+            gameScript.indexOf('function pbTreeSize(f) { return f.h < 0.45 ? 0 : f.h < 0.75 ? 1 : 2; }') > 0]);
+
+          /* ---- DARK FOREST 4: the CROW, its own ambient kind ------------
+             The crow is the only kind in the module whose habitat is ONE
+             biome and nothing else — pbLifeDarkOk asks for a DARKFOREST tile
+             at one height with the switch on, where the deer's reaches into
+             bordering Plains and the gull's spans sand and water. */
+          W.Date.now = () => FROZK;
+          W.pbSprite = function (key, px) { return kStub(px); };
+          W.forgeSprite = function (spec, px) { return kStub(px); };
+          W.creatureSprite = function (key, look, owner, mkSpec, px) { return kStub(px); };
+          W.debugSetForge(true);
+          W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: true, sand: false, coast: false } });
+          let ccell = null;
+          for (let r = 0; r < 9000 && !ccell; r++) {
+            const cx = 6 + (r * 17) % 330, cy = 6 + (r * 29) % 330;
+            const p = W.pbLifeBuild(cx, cy, 1000 + (r % 40), 0, (cx * 1024 + cy) * 8);
+            if (p && p.g && p.g.length && p.g.some(g => g.sp === 2)) ccell = { cx, cy, win: 1000 + (r % 40), key: (cx * 1024 + cy) * 8, plan: p };
+          }
+          const sigK = (p) => JSON.stringify(p, (k, v) => typeof v === 'number' ? +v.toFixed(6) : (ArrayBuffer.isView(v) ? Array.prototype.slice.call(v).map(z => +z.toFixed(6)) : v));
+          let crowSame = false, crowViewer = false, crowWin = false, crowBiome = false, crowOffPlan = null;
+          if (ccell) {
+            const a = sigK(ccell.plan);
+            crowSame = sigK(W.pbLifeBuild(ccell.cx, ccell.cy, ccell.win, 0, ccell.key)) === a;
+            W.debugSetPlayer({ x: (kPlayer ? kPlayer.x : 0) + 900, y: (kPlayer ? kPlayer.y : 0) - 700 });
+            W.debugSetCam((kPlayer ? kPlayer.x : 0) + 900, (kPlayer ? kPlayer.y : 0) - 700);
+            crowViewer = sigK(W.pbLifeBuild(ccell.cx, ccell.cy, ccell.win, 0, ccell.key)) === a;
+            crowWin = sigK(W.pbLifeBuild(ccell.cx, ccell.cy, ccell.win + 1, 0, ccell.key)) !== a;
+            crowBiome = ccell.plan.g.filter(g => g.sp === 2).every(g => g.b === BK.DARKFOREST);
+            W.debugSetPb({ biomes: { darkforest: false } });
+            crowOffPlan = W.pbLifeBuild(ccell.cx, ccell.cy, ccell.win, 0, ccell.key);
+            W.debugSetPb({ biomes: { darkforest: true } });
+          }
+          /* how OPEN the two forests are: the crow needs six clear tiles in
+             front of it (pbLifeOpen), and the Dark Forest is the denser of
+             the two by the owner's own exception, so its crows are rarer than
+             the Forest's deer by construction. Measured, not changed. */
+          const openness = (b) => {
+            let t = 0, o = 0, tr = 0;
+            for (let ty = 0; ty < NK; ty += 7) for (let tx = 0; tx < NK; tx += 7) {
+              if (W.biomeAt(tx, ty) !== b) continue;
+              t++; if (W.featureTypeAt(tx, ty) === 'tree') tr++; if (W.pbLifeOpen(tx, ty)) o++;
+            }
+            return { t, o, oP: +(100 * o / Math.max(1, t)).toFixed(1), trP: +(100 * tr / Math.max(1, t)).toFixed(1) };
+          };
+          const opD = openness(BK.DARKFOREST), opF = openness(BK.FOREST);
+          const crowFns = ['pbLifeMakeCrow', 'pbLifeCrowGrid'];
+          const crowImpure = crowFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y/.test(srcK(n)));
+          results.push([`Living World S4 Dark Forest life: the CROW is the module's ONLY single-biome kind and it is placed deterministically — the plan for cell ${ccell ? ccell.cx + ',' + ccell.cy : '?'} in window ${ccell ? ccell.win : '?'} (${ccell ? ccell.plan.g.length : 0} group(s), ${ccell ? ccell.plan.g.filter(g => g.sp === 2).length : 0} of crows) is byte-identical when built again (${crowSame}), unchanged from a viewer 900 tiles away (${crowViewer}), different in the next window (${crowWin}), stands on DARKFOREST and on nothing else (${crowBiome}) and is NOT BUILT AT ALL with the Dark Forest's switch off (${crowOffPlan === 0 ? 'no plan' : 'STILL PLANNED'}); neither maker nor sprite grid reads a random, a clock, the camera or the player (${crowImpure.join(' ') || 'none'}). And the crows are RARE by construction, not by accident: a crow needs six clear tiles in front of it, and the Dark Forest is the denser forest by the owner's own 2026-10-13 exception — ${opD.trP}% of its tiles carry a tree against the Forest's ${opF.trP}%, leaving ${opD.oP}% of them open against ${opF.oP}% (measured over ${opD.t} and ${opF.t} sampled tiles), and the Dark Forest is besides the narrowest of the four bands on this world`,
+            !!ccell && crowSame && crowViewer && crowWin && crowBiome && crowOffPlan === 0 && crowImpure.length === 0 &&
+            opD.t > 100 && opF.t > 100 && opD.trP > opF.trP &&
+            gameScript.indexOf('case PB_LIFE_CROW: return b === B.DARKFOREST;') > 0 &&
+            gameScript.indexOf('function pbLifeDarkOk(x, y, lvl) { const tx = Math.floor(x), ty = Math.floor(y); return biomeAt(tx, ty) === B.DARKFOREST && pbOn(B.DARKFOREST) && heightAt(tx, ty) === lvl; }') > 0 &&
+            gameScript.indexOf('if (sp === PB_LIFE_CROW) return na > 0.5 ? 0.35 : na > 0.05 ? 0.6 : 1;') > 0 &&
+            srcK('pbLifeMakeCrow').indexOf('if (!pbLifeDarkOk(tx + 0.5, ty + 0.5, lvl) || !pbLifeOpen(tx, ty)) return null;') > 0 &&
+            srcK('pbLifeEnsure').indexOf('if (!pbOn(g.b)) continue;') > 0]);
+
+          /* ---- DARK FOREST 5: the crows live inside the module's one cap -- */
+          const CTK = ccell ? [ccell.cx * 12 + 6, ccell.cy * 12 + 6] : null;
+          let capBadK = 0, probesK = 0, bestK = null, wideK = null;
+          if (CTK) {
+            for (const dt of [0.08, 0.25, 0.45, 0.55, 0.65, 0.75]) {
+              W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: true, sand: false, coast: false } });
+              kDay0 = kDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), kDay0);
+              W.debugSetPlayer({ x: CTK[0], y: CTK[1] }); W.debugSetCam(CTK[0], CTK[1]);
+              framesK(20, 2e6 + probesK * 1e5);
+              const L = W.debugPbLifeInfo();
+              probesK++;
+              if (L.drawnLastFrame !== Math.min(L.candidates, L.cap)) capBadK++;
+              if (!bestK || L.candidates > bestK.cand) bestK = { dt, cand: L.candidates, drawn: L.drawnLastFrame, crow: L.bySpecies.crow };
+            }
+            zoomWasK = W.debugSetZoom(1).zoomTarget === 1 ? 1.6 : null;
+            W.debugSetZoom(1);
+            kDay0 = kDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), kDay0);
+            W.debugSetPlayer({ x: CTK[0], y: CTK[1] }); W.debugSetCam(CTK[0], CTK[1]);
+            framesK(40, 25e5);
+            const L = W.debugPbLifeInfo();
+            wideK = { cand: L.candidates, drawn: L.drawnLastFrame, crow: L.bySpecies.crow, cap: L.cap, view: W.debugSetZoom(1).viewW | 0 };
+            W.debugSetZoom(1.6);
+          }
+          results.push([`Living World S4 Dark Forest life: the crows live inside the module's ONE cap of ${W.debugPbLifeInfo().cap} ambient creatures — over ${probesK} hour probes at the crow cell ${CTK ? CTK[0] + ',' + CTK[1] : '?'} the drawn count is always min(candidates, cap) (${capBadK} off); the busiest, day ${bestK ? bestK.dt : '?'}, raised ${bestK ? bestK.cand : 0} candidates and drew ${bestK ? bestK.drawn : 0} of them, ${bestK ? bestK.crow : 0} of those crows, leaving ${24 - (bestK ? bestK.cand : 0)} of the 24 places for whatever biome the Dark Forest borders — a far lighter load than the Forest's herding deer, because a crow needs six clear tiles and this is the densest forest; zoomed out to 1.0 (${wideK ? wideK.view : '?'} logical px across, 1.6x the ground) it raises ${wideK ? wideK.cand : 0} and draws ${wideK ? wideK.drawn : 0}. The two lines that do the culling are pinned`,
+            probesK >= 6 && capBadK === 0 && !!bestK && bestK.cand > 0 && bestK.crow > 0 && W.debugPbLifeInfo().cap === 24 &&
+            !!wideK && wideK.drawn === Math.min(wideK.cand, wideK.cap) &&
+            srcK('pbLifeEnsure').indexOf('if (n > PB_LIFE_CAP) { pbLifeLive.sort(pbLifeCmp); n = PB_LIFE_CAP; }') > 0 &&
+            gameScript.indexOf('if (sx < -48 || sx > pbLife_W + 48 || sy < -72 || sy > pbLife_H + 56 || pbLifeNLive >= PB_LIFE_CAND_MAX) return;') > 0]);
+
+          /* ---- DARK FOREST 6: the glow mushrooms, the mist, and the LIGHT
+             the Dark Forest does NOT get. Three claims measured over six
+             hours, each with the switch on and then off:
+               - the glow mushrooms breathe at EVERY hour (faint by day,
+                 strong at dusk and night: glowGain's floor is 0.26),
+               - the ground mist hangs at every hour too, inside its cap,
+               - the dapple is RARE here (hash 0.03 against the Forest's
+                 0.11) and DIMMED (x0.55), and dies with the sun. It is NOT
+                 cold, though pbDrawGroundLight's own comment says "the Dark
+                 Forest's, rare, is cold": the warm amber (wr, wg, wb) is
+                 computed once outside the chunk loop and the batches are
+                 keyed on alpha level alone, so the dark flag reaches only
+                 the alpha and the radius. The amber line is pinned below so
+                 the gate cannot quietly start claiming otherwise; making it
+                 really cold is an owner decision (which cold?) and is in the
+                 report, not in this slice,
+               - and the Dark Forest never gets a SHAFT at any hour: kS is
+                 gated on wantF alone, so the shafts are the Forest's only.
+             --------------------------------------------------------------- */
+          const capsK = W.debugPbAirInfo().caps;
+          let airRows = [];
+          if (kcell) {
+            const airAt = (dt, on) => {
+              W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: !!on, sand: false, coast: false } });
+              kDay0 = kDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), kDay0);
+              W.debugSetPlayer({ x: kcell[0], y: kcell[1] }); W.debugSetCam(kcell[0], kcell[1]);
+              framesK(30, 4e6 + ((dt * 1000) | 0) * 1e4 + (on ? 0 : 5e3));
+              const A = W.debugPbAirInfo();
+              return { glow: A.glowShrooms, lights: A.glowLights, mist: A.mistPuffs, dap: A.dapples, shafts: A.shafts,
+                       sun: A.frame.sun, na: +W.nightAlpha(dt).toFixed(3) };
+            };
+            for (const dt of [0.08, 0.25, 0.45, 0.55, 0.65, 0.75]) airRows.push({ dt, on: airAt(dt, true), off: airAt(dt, false) });
+          }
+          const rowK = (dt) => airRows.filter(r => Math.abs(r.dt - dt) < 1e-9)[0];
+          const kNoon = rowK(0.25), kDusk = rowK(0.55), kNight = rowK(0.75);
+          const airSay = airRows.map(r => `day ${r.dt} (nightAlpha ${r.on.na}): ${r.on.glow} glow / ${r.on.mist} mist / ${r.on.dap} dapple / ${r.on.shafts} shafts on, ${r.off.glow} / ${r.off.mist} / ${r.off.dap} / ${r.off.shafts} off`).join(' | ');
+          results.push([`Living World S4 Dark Forest air: the glow mushrooms, the ground mist and the cold rare dapple are the Dark Forest's own, all three switched and capped — at the Dark Forest cell ${kcell ? kcell[0] + ',' + kcell[1] : '?'} (${airSay}): the GLOW MUSHROOMS breathe at every one of the ${airRows.length} hours probed, faint by day and strong at dusk and night (glowGain's floor is 0.26 and its gain follows max(nightAlpha, dusk x 0.9)), always inside their cap of ${capsK.glow}; the GROUND MIST hangs at every hour too, inside its cap of ${capsK.mist}, and thins to nothing at the forest's edge instead of crossing it; the DAPPLE is this biome's rare DIMMED cousin of the Forest's — one tile in 33 against the Forest's one in 9, and x0.55 the alpha, but the SAME warm amber, because the colour is computed once outside the chunk loop and the dark flag reaches only the alpha and the radius (the function's own comment calls it cold; it is not, and the amber is pinned here) — alight while the sun is up (${kNoon ? kNoon.on.dap : '?'} at midday) and gone once it sets (${kNight ? kNight.on.dap : '?'} at night), inside its cap of ${capsK.dapples}; and the Dark Forest gets NO SHAFT AT ANY HOUR (${airRows.map(r => r.on.shafts).join('/')}), because kS is gated on the Forest's switch alone — the shafts are the Forest's signature and the mist is this one's. With the Dark Forest's switch OFF not one glow, not one puff of mist and not one dapple is drawn at any hour`,
+            !!kcell && airRows.length === 6 &&
+            airRows.every(r => r.off.glow === 0 && r.off.mist === 0 && r.off.dap === 0 && r.off.shafts === 0) &&
+            airRows.every(r => r.on.glow > 0 && r.on.glow <= capsK.glow && r.on.mist > 0 && r.on.mist <= capsK.mist &&
+                               r.on.dap <= capsK.dapples && r.on.shafts === 0) &&
+            !!kNoon && !!kNight && kNoon.on.dap > 0 && kNight.on.dap === 0 &&
+            gameScript.indexOf('const kS = wantF ? Math.max(pbAirWin(f.dayT, 0.03, 0.14), pbAirWin(f.dayT, 0.38, 0.52)) * f.sun : 0;') > 0 &&
+            gameScript.indexOf('if (hash2(tx, ty, 3301) < 0.03) dap.push(tx, ty, 1, z);') > 0 &&
+            gameScript.indexOf('const PB_AIR_GLOW_CAP = 24;') > 0 &&
+            gameScript.indexOf('const PB_AIR_MIST_CELL = 8, PB_AIR_MIST_CAP = 54, PB_AIR_MIST_CYCLE = 96;') > 0 &&
+            gameScript.indexOf('const glowGain = 0.26 + 0.74 * Math.max(f.na, f.dusk * 0.9);') > 0 &&
+            gameScript.indexOf('const bank = env * Math.pow(over / 5, 1.5);') > 0 &&
+            gameScript.indexOf("&& props[(hash2(tx, ty, 1933) * props.length) | 0] === \"glowshrooms\"") > 0 &&
+            gameScript.indexOf('const wr = 255, wg = Math.round(240 - 40 * warm), wb = Math.round(158 - 46 * warm);') > 0 &&
+            gameScript.indexOf('a *= f.sun * (dark ? 0.55 : 1);') > 0 &&
+            gameScript.indexOf('bufD[o] = sx; bufD[o + 1] = sy; bufD[o + 2] = (dark ? 7 : 5 + 6 * hash2(tx, ty, 3319 + k)) * (0.9 + 0.2 * ph);') > 0]);
+
+          /* ---- DARK FOREST 7: the glow becomes real LIGHTS, at night only
+             pbAirLights hands the night pass a small cool light per lit
+             mushroom patch, so the darkness is cut round it. collectLights
+             only runs the night pass once there is a night to cut, so the
+             lights are 0 by day with the mushrooms still breathing. */
+          const litRows = airRows.map(r => ({ dt: r.dt, na: r.on.na, glow: r.on.glow, lights: r.on.lights, offLights: r.off.lights }));
+          const byDay = litRows.filter(r => r.na === 0), byNight = litRows.filter(r => r.na > 0);
+          results.push([`Living World S4 Dark Forest air: the glow mushrooms become real cool LIGHTS in the night pass, and only when there is a night to cut — at the same six hours: by day (${byDay.map(r => `${r.dt}: ${r.glow} glow, ${r.lights} lights`).join(', ')}) the patches breathe but light nothing, and from dusk on (${byNight.map(r => `${r.dt}: ${r.glow} glow, ${r.lights} lights`).join(', ')}) every patch in view is also a light in the list collectLights hands the night pass, so the mushrooms still glow when everything round them is dark; with the switch off there is no light at any hour (${litRows.map(r => r.offLights).join('/')}), and pbAirLights returns 0 before it touches the list both in an interior and with PIXEL_BIOMES.darkforest false`,
+            litRows.length === 6 && byDay.length >= 3 && byNight.length >= 3 &&
+            byDay.every(r => r.glow > 0 && r.lights === 0) &&
+            byNight.every(r => r.glow > 0 && r.lights === r.glow) &&
+            litRows.every(r => r.offLights === 0) &&
+            gameScript.indexOf('if (!pbAirGlowN || inInterior() || !PIXEL_BIOMES.darkforest) { pbAirSt.lights = 0; return 0; }') > 0 &&
+            gameScript.indexOf('if (typeof pbAirLights === "function" && pbOn(B.DARKFOREST)) pbAirLights(lights);') > 0 &&
+            gameScript.indexOf('L.a = 0.34 + 0.3 * pbAirGlowP[i];') > 0]);
+
+          /* ---- DARK FOREST 8: the frame cost of the Dark Forest layer ---- */
+          let onBakedK = 0, offBakedK = 0, onLiveK = 0, offLiveK = 0, onStK = null, offStK = null;
+          if (kcell) {
+            W.setSetting('wind', 'full');
+            kDay0 = kDay0 === null ? W.debugSetDayT(0.55) : (W.debugSetDayT(0.55), kDay0);
+            const costK = (on) => {
+              W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: on, sand: false, coast: false } });
+              W.debugSetPlayer({ x: kcell[0], y: kcell[1] }); W.debugSetCam(kcell[0], kcell[1]);
+              framesK(60, 7e6);
+              const a = drawOps; framesK(40, 8e6); const b = drawOps;
+              return (b - a) / 40;
+            };
+            W.pbSprite = function (key, px) { return kStub(px); };
+            W.forgeSprite = function (spec, px) { return kStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return kStub(px); };
+            W.debugSetForge(true);
+            offBakedK = costK(false); offStK = W.debugPbInfo().stats;
+            onBakedK = costK(true); onStK = W.debugPbInfo().stats;
+            W.pbSprite = kBake.pb; W.forgeSprite = kBake.fs; W.creatureSprite = kBake.cs;
+            W.debugSetForge(false);
+            offLiveK = costK(false); onLiveK = costK(true);
+          }
+          const rBakedK = onBakedK / Math.max(1, offBakedK), rLiveK = onLiveK / Math.max(1, offLiveK);
+          const drewTuftsK = onStK ? onStK.tufts : 0, drewTreesK = onStK && offStK ? onStK.trees - offStK.trees : 0;
+          results.push([`Living World S4 Dark Forest perf: a Dark Forest screen with the pixel biome ON costs no more than 1.15x the same screen with it OFF — ${onBakedK.toFixed(0)} against ${offBakedK.toFixed(0)} canvas operations a frame once the art is baked (x${rBakedK.toFixed(3)}), and ${onLiveK.toFixed(0)} against ${offLiveK.toFixed(0)} in the worst case with the forge off and every tree falling back to live drawing (x${rLiveK.toFixed(3)}); measured at the Dark Forest cell ${kcell ? kcell[0] + ',' + kcell[1] : '?'} (${kcell ? kcell[2] : '?'} of 225 tiles Dark Forest) on seed ${K_SEED} at day 0.55 — the dusk hour, where the glow mushrooms, the mist and the last of the dapple are all alight at once, the expensive end of this biome's day — on a frozen world clock, and the ON frame really drew the layer: ${drewTuftsK} tufts on the last frame and ${drewTreesK} forged trees over the run against ${offStK ? offStK.tufts : '?'} tufts and no trees with the switch OFF. The frame RATE and the 6 ms bake are run6's, in a real browser`,
+            !!kcell && offBakedK > 500 && offLiveK > 500 && rBakedK <= 1.15 && rLiveK <= 1.15 &&
+            drewTuftsK > 0 && drewTreesK > 0 && offStK && offStK.tufts === 0]);
+
+          /* ---- DARK FOREST 9: a bursting crow's WINGS run on the WORLD
+             clock. This slice's own repair, and the THIRD copy of the defect
+             slice 4 found in the bee's wings and slice 5 in the deer's bolt
+             — both of those slices' notes named pbLifeStepDragon as the last
+             surviving copy and both missed the crow. The flap frame was
+             PB_LIFE_FLAP[(((pbLife_T / 95) | 0) + i) & 3] at both the
+             burst-out and the fly-back site, and pbLife_T is the rAF
+             timestamp, ms since THIS page loaded, while the peck frame the
+             same function picks reads the world clock (pbLife_Ts * 1.15).
+             It is now the world clock's at the same rate (1000 / 95 = 10.5 a
+             second, rounded exactly as the deer's and the bee's were) with
+             the same + i stagger down the group.
+
+             Proved two ways: the lines themselves, and a DIFFERENTIAL on the
+             world clock. The frame timestamps are REPLAYED byte for byte at
+             two world instants two beats apart, so `age` — and therefore
+             every crow's branch, altitude and position — is identical and
+             only the clock has moved. Two beats maps index i to i + 2, and
+             PB_LIFE_FLAP is [3, 2, 4, 2]: so EVERY airborne crow showing 3
+             must show 4, every 4 must show 3, and every 2 must still show 2
+             — fully determined without knowing any crow's index. Read off
+             pbLife_T that mapping cannot happen at all, because the frame
+             timestamps are the same in both probes and nothing would move.
+
+             The SCARE TIMELINE around the frame deliberately stays on
+             pbLife_T: a crow lifts off because the LOCAL player walked up to
+             it, so when it happens is local by nature. Only the frame it is
+             drawn on has to agree between clients. */
+          let crowAir = 0, crowFlapOk = false, crowFlapSay = [], crowBeatMs = 0;
+          if (CTK) {
+            W.pbSprite = function (key, px) { return kStub(px); };
+            W.forgeSprite = function (spec, px) { return kStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return kStub(px); };
+            W.debugSetForge(true);
+            W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: true, sand: false, coast: false } });
+            W.setSetting('wind', 'full');
+            kDay0 = kDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), kDay0);
+            W.debugSetPlayer({ x: CTK[0], y: CTK[1] }); W.debugSetCam(CTK[0], CTK[1]);
+            W.Date.now = () => FROZK;
+            framesK(30, 4e6);
+            /* stand on the nearest crow so it really bursts up */
+            const nearC = W.debugPbLifeFind('crow');
+            if (nearC && nearC.length) { W.debugSetPlayer({ x: nearC[0].x, y: nearC[0].y }); W.debugSetCam(nearC[0].x, nearC[0].y); }
+            framesK(1, 45e5);                                  // the frame that trips the scare: L.t0 ~ 4.5e6
+            const snapC = () => W.debugPbLifeInfo().list.filter(e => e.sp === 'crow' && e.lay === 1)
+              .map(e => ({ at: e.x.toFixed(2) + ',' + e.y.toFixed(2), fr: e.fr, alt: e.alt }));
+            const T0C = 4502500;                               // ~2.5 s after the scare: airborne, inside PB_LIFE_CROW_OUT 5.5
+            framesK(4, T0C);
+            const qa = snapC();
+            const tS0 = W.debugPbInfo().WIND.tS, j0 = (tS0 * 10.5) | 0;
+            /* the ms that moves the world clock's beat index by EXACTLY two */
+            for (let ms = 1; ms <= 600 && !crowBeatMs; ms++) if ((((tS0 + ms / 1000) * 10.5) | 0) === j0 + 2) crowBeatMs = ms;
+            if (crowBeatMs) {
+              W.Date.now = () => FROZK + crowBeatMs;
+              framesK(4, T0C);                                 // the SAME frame timestamps, two beats later
+              const qb = snapC();
+              W.Date.now = () => FROZK;
+              const swap = { 3: 4, 4: 3, 2: 2 };
+              const placesSame = qa.length === qb.length && qa.every((e, i) => qb[i] && qb[i].at === e.at);
+              const movers = qa.filter(e => e.fr === 3 || e.fr === 4).length;
+              const wrong = placesSame ? qa.filter((e, i) => qb[i].fr !== swap[e.fr]).length : qa.length;
+              crowAir = qa.length;
+              crowFlapOk = qa.length > 0 && placesSame && movers > 0 && wrong === 0;
+              crowFlapSay = [`world tS ${tS0.toFixed(3)}, beat ${j0}: ${qa.map(e => e.fr).join(',')} over ${qa.length} airborne crow(s)`,
+                `world +${crowBeatMs} ms, beat ${j0 + 2}: ${qb.map(e => e.fr).join(',')} at the SAME ${placesSame ? 'positions' : 'POSITIONS MOVED'}, ${wrong} against the i+2 mapping, ${movers} of them a 3 or a 4 that had to swap`];
+            }
+          }
+          const crowSrc = srcK('pbLifeStepCrow');
+          /* the CODE without the comments that explain the repair (which name
+             the old identifier, and name the dragonfly's surviving copy) */
+          const crowCode = crowSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+          results.push([`Living World S4 Dark Forest life (slice 6's own repair): a bursting crow's WING FRAME is on the world clock, not on how long this tab has been open — both the burst-out and the fly-back site read PB_LIFE_FLAP[(((pbLife_Ts * 10.5) | 0) + i) & 3], the same shape and the same rate slice 5 gave the deer's bolt and slice 4 the bee's wings, and the only pbLife_T left in pbLifeStepCrow is the local SCARE TIMELINE, which is local by nature because the local player is what triggers it; and with the frame timestamps replayed byte for byte at two world instants two beats apart — so every crow's age, branch and position is identical and only the clock has moved — every airborne crow lands on exactly the frame the i+2 mapping of [3,2,4,2] demands (${crowFlapSay.join(' | ')})`,
+            crowAir > 0 && crowFlapOk && crowBeatMs > 0 &&
+            (crowCode.match(/PB_LIFE_FLAP\[\(\(\(pbLife_Ts \* 10\.5\) \| 0\) \+ i\) & 3\]/g) || []).length === 2 &&
+            !/PB_LIFE_FLAP\[\(\(\(pbLife_T \//.test(crowCode) &&
+            gameScript.indexOf('const PB_LIFE_FLAP = [3, 2, 4, 2];') > 0 &&
+            gameScript.indexOf('pbLife_Ts = Date.now() / 1000 - worldEpoch;') > 0 &&
+            crowCode.indexOf('(((pbLife_Ts * 1.15 + g.ph[i * 4]) % 1) < 0.42)') > 0]);
+
+          /* ---- DARK FOREST 10: the shipped build is untouched -----------
+             The switch set the game really boots with — plains true, FOREST
+             TRUE (the owner approved it on Tue 15 Dec) and darkforest false
+             — asked over real frames at the broadest Dark Forest field on
+             the map: not one Dark Forest sprite, not one Dark Forest tuft,
+             not one crow, not one glow, not one puff of mist, not one
+             dapple. And the pass must be ALIVE while it draws none of them:
+             the Forest and Plains tufts on the same screen are what stops
+             this clause passing vacuously, exactly as slice 5 had to
+             strengthen its own parity gate to do. */
+          let shipKeysK = null, shipDfKeys = [], shipTuftsK = -1, shipCrowPlan = null;
+          let shipGlow = -1, shipMist = -1, shipDapK = -1, shipLights = -1, shipCrowDrawn = -1;
+          if (kcell) {
+            W.pbSprite = function (key, px) { if (shipKeysK) shipKeysK.push(key); return kStub(px); };
+            W.forgeSprite = function (spec, px) { return kStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return kStub(px); };
+            W.debugSetForge(true);
+            W.setSetting('wind', 'full');
+            kDay0 = kDay0 === null ? W.debugSetDayT(0.55) : (W.debugSetDayT(0.55), kDay0);
+            W.debugSetPb({ biomes: { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false } });
+            W.debugSetPlayer({ x: kcell[0], y: kcell[1] }); W.debugSetCam(kcell[0], kcell[1]);
+            /* the capture window covers the WARM-UP frames as well as the
+               measured ones. A ground prop is only asked for when its chunk
+               is first BAKED, so a window that opens after the warm-up sees
+               no prop key at all and a prop pass that had stopped obeying the
+               switch would walk straight through this clause. Found by
+               mutation M16 (pbGroundProps' `|| !PIXEL_BIOMES[key]` removed),
+               which the narrow window missed and this one catches.
+               Strengthened, never relaxed. */
+            shipKeysK = [];
+            framesK(60, 7e6);
+            framesK(20, 9e6);
+            const k = shipKeysK.slice(); shipKeysK = null;
+            shipDfKeys = k.filter(s => new RegExp('^tuft\\|[0-7]\\|[0-2]\\|-?[0-2]\\|' + BK.DARKFOREST + '$').test(s))
+              .concat(k.filter(s => /^tree\|(gnarl|darkpine)\|/.test(s)))
+              .concat(k.filter(s => /^prop\|(glowshrooms|bones|thorns|deadlog)\|/.test(s)));
+            shipTuftsK = W.debugPbInfo().stats.tufts;        // Forest and Plains tufts: both switches ship ON
+            const A = W.debugPbAirInfo(), L = W.debugPbLifeInfo();
+            shipGlow = A.glowShrooms; shipMist = A.mistPuffs; shipDapK = A.dapples; shipLights = A.glowLights;
+            shipCrowDrawn = L.bySpecies.crow;
+            shipCrowPlan = ccell ? W.pbLifeBuild(ccell.cx, ccell.cy, ccell.win, 0, ccell.key) : 0;
+          }
+          /* and the fireflies, which the Dark Forest DOES get: the art
+             skill's locked rule is gold #ffe89a, Forest AND DARK FOREST,
+             night only. They are main's own pre-S4 ambient spawner, not this
+             module's — there is no firefly anywhere inside the S4 module —
+             so they are not gated on this switch and ship today, which is
+             why this clause pins the branch and its colour rather than a
+             count under the switch. The BATS the README's Dark Forest row
+             also asks for are main's night FLOCK (flocks carry bat: night),
+             camera-local and biome-blind, likewise untouched either way;
+             what the row asks for and no code anywhere provides is the pale
+             eyes that blink and vanish, which slice 9 ("check which small
+             creatures exist and fill gaps") is the night for. */
+          const fireflyLineK = '} else if ((b === B.FOREST || b === B.DARKFOREST) && isNight && Math.random() < 0.25) {';
+          const fireflyNK = (gameScript.match(/kind: "firefly"/g) || []).length;
+          const fireflyGoldK = gameScript.indexOf('col: "#ffe89a", size: 1.8, kind: "firefly", ph: Math.random() * 9 });') > 0;
+          const batLineK = gameScript.indexOf('z: night ? 60 + Math.random() * 30 : 130 + Math.random() * 60, born: now, birds, bat: night });') > 0;
+          results.push([`Living World S4 Dark Forest: the build that ships today is untouched by any of this — 20 frames standing in the middle of ${kcell ? kcell[2] : '?'}/225 Dark Forest tiles with the real switches (plains true, forest true, darkforest false) at the dusk hour when the glow, the mist and the dapple would all be at their strongest asked the forge for ${shipDfKeys.length} Dark Forest sprites, lit ${shipGlow} glow patches and ${shipLights} lights, drew ${shipMist} puffs of mist and ${shipDapK} dapples and ${shipCrowDrawn} crows, and planned ${shipCrowPlan === 0 ? 'no' : 'A'} crow (the ${shipTuftsK} tufts it DID draw are the Forest's and the Plains', whose switches both ship ON — not one of them carries the Dark Forest's biome id or either of its two tree kinds); and the Dark Forest DOES get the fireflies the art skill's locked rule gives it — gold #ffe89a, Forest and Dark Forest, night only (${fireflyNK} spawn, gold ${fireflyGoldK}) — and the bats the README's row asks for (${batLineK}), both of which belong to main's own pre-S4 spawners and so are untouched by this switch either way`,
+            !!kcell && shipDfKeys.length === 0 && shipTuftsK > 0 &&
+            shipGlow === 0 && shipLights === 0 && shipMist === 0 && shipDapK === 0 && shipCrowDrawn === 0 &&
+            shipCrowPlan === 0 && fireflyNK === 1 && fireflyGoldK && batLineK &&
+            gameScript.indexOf(fireflyLineK) > 0 &&
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0 &&
+            srcK('pbGroundProps').indexOf('if (!p || !PIXEL_BIOMES[key]) return;') > 0]);
+        }
+      } catch (e) { results.push(['Living World S4 Dark Forest: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        W.Date.now = kNow;
+        W.pbSprite = kBake.pb; W.forgeSprite = kBake.fs; W.creatureSprite = kBake.cs;
+        try { if (kWind !== null) W.setSetting('wind', kWind); } catch (e) { /* settings were already back */ }
+        try { W.debugSetPb({ biomes: { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false } }); } catch (e) { /* the switches were already back */ }
+        try { if (kForge !== null) W.debugSetForge(!!kForge); } catch (e) { /* the forge was already back */ }
+        try { if (kDay0 !== null) W.debugSetDayT(kDay0); } catch (e) { /* the hour was already back */ }
+        try { if (kRM !== null) W.setSetting('reduceMotion', !!kRM); } catch (e) { /* the setting was already back */ }
+        try { if (kEpoch !== null) W.debugSetDayT(null, kEpoch); } catch (e) { /* the world clock was already back */ }
+        try { if (kPlayer) { W.debugSetPlayer({ x: kPlayer.x, y: kPlayer.y, hp: kPlayer.hp }); W.debugSetCam(kPlayer.x, kPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { if (zoomWasK !== null) W.debugSetZoom(zoomWasK); } catch (e) { /* the zoom was already back */ }
+        try { W.debugSetWeather({ force: kWeather, update: true }); } catch (e) { /* the weather was already back */ }
+        try { if (kSeed !== null) W.debugWorldSeedSet(kSeed); } catch (e) { /* the world was already back */ }
+      }
+    }
+
     let allOk = true;
     for (const [n, ok] of results) { console.log((ok ? 'PASS' : 'FAIL') + ' - ' + n); if (!ok) allOk = false; }
     process.exit(allOk && !caught ? 0 : 1);

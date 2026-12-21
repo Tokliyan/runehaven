@@ -23240,13 +23240,29 @@ function pbLifeStepCrow(g, u) {
         if (age < PB_LIFE_CROW_OUT) {
           const D = age * 4.6, alt = 82 * (1 - Math.exp(-age / 1.15)) + 3, ax = x + L.ux * D, ay = y + L.uy * D;
           const sdx = L.ux - L.uy;
-          pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_T / 95) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
+          /* Slice 6 review: a bursting crow's WING FRAME is the WORLD clock's,
+             like the peck frame this same function picks below (pbLife_Ts *
+             1.15), like the deer's bolt after slice 5's repair and the bee's
+             wings after slice 4's. pbLife_T is ms since THIS page loaded, so
+             two clients watching the same crow lift off at the same world
+             moment drew its wings a quarter of a beat apart - the one thing
+             the ambient-life pillar says must never happen. Same rate as
+             before (1000 / 95 = 10.5 a second, rounded exactly as the deer's
+             and the bee's were), the same + i stagger down the group, so the
+             burst looks exactly as it did. The SCARE TIMELINE around it stays
+             on pbLife_T on purpose: the lift-off is triggered by the LOCAL
+             player walking up, so when it happens is local by nature; only
+             the frame it is drawn on has to agree between clients.
+             (pbLifeStepDragon still carries the identical bug on pbLife_T /
+             52; it is the coast slice's, as slices 4 and 5 both recorded.) */
+          pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_Ts * 10.5) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
         }
         continue;
       } else {
         const r = (age - PB_LIFE_CROW_GONE) / (PB_LIFE_CROW_BACK - PB_LIFE_CROW_GONE), q = 1 - r * r * (3 - 2 * r), D = 25 * q, alt = 82 * q + 2 * (1 - q);
         const ax = x + L.ux * D, ay = y + L.uy * D, sdx = -(L.ux - L.uy);
-        pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_T / 95) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
+        /* the same frame, on the way back in: see the note above */
+        pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_Ts * 10.5) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
         continue;
       }
     }
