@@ -174,8 +174,12 @@ it, measured it and repaired one defect. What it is, with the switch on:
   report it and do not gate it, so it is reported; slice 5 warned this was
   coming. Also at a limit: the most colours any baked Dark Forest sprite uses
   is **40 — exactly the cap**.
-- **Gates.** run4 2212 -> **RUN4_SKILL**, run6 29 -> **31 PASS / 0 FAIL**, run3
-  and run5 clean (1366 coverage draws). **11 of 11 mutations caught.** Two of
+- **Gates.** run4 2212 -> **2221 clauses, 2220 PASS / 1 FAIL**, run6 29 -> **31 PASS / 0 FAIL**, run3
+  and run5 clean (1366 coverage draws). run4's one FAIL is the pre-existing
+  Living World S2 emote clause, which run4 breaks itself by leaving focus in a
+  login input: it is red on the untouched branch head too, byte for byte and at
+  the same output line, and the Dark Forest's nine clauses run after it. Slice 4
+  shipped with the same clause red; slice 5 found it green. **11 of 11 mutations caught.** Two of
   them are caught by the parity gate alone, and structurally so: both light
   passes return early when neither forest nor darkforest is on, so the
   light/air gate's own "switch off" rows never reach a mushroom or mist pass
