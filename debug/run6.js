@@ -651,6 +651,127 @@ const STUB = `
       avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
   }
 
+  /* ---- 11. Living World S4: the DARK FOREST through the REAL forge -----
+     Slice 6, the same shape as blocks 8, 9 and 10 and measured the same
+     way. run4 proves the Dark Forest's keys, its grassless floor, its
+     crow, its mushrooms, its mist and its budgets without a canvas; these
+     are the figures that need a real one: what a Dark Forest sprite
+     actually comes out as (the dead-grass undergrowth, the gnarl and
+     darkpine mix in three heights, its six ground props and the CROW,
+     which like the deer and unlike the Meadow's bee really does go
+     through the forge, on the ground and in the air), and what a Dark
+     Forest ground chunk actually costs to bake — the one with the
+     thickest props in the game baked into it. The switch is put back to
+     false, and so is the Forest's switch put back to TRUE, which is what
+     ships today. */
+  {
+    const r = await p.evaluate(() => {
+      const out = { n: 0, nulls: [], bad: [], ms: [], maxC: 0, minSolid: 1e9, cache: null, gc: null, tex: null, crow: null, knot: null };
+      const scan = (e) => { const d = e.cv.getContext('2d').getImageData(0, 0, e.W, e.H).data, cols = new Set(); let bad = 0, solid = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] && d[i + 3] !== 255) bad++; if (d[i + 3] === 255) { solid++; cols.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); } } return { bad, solid, cols: cols.size, set: cols }; };
+      const freeBudget = () => { pbLeft = 1e9; pbMsLeft = 1e9; pbTreeLeft = 1e9; pbTreeMsLeft = 1e9; pbForceLeft = 1e9; pbBackoffUntil = 0; };
+      const take = (name, mk) => { freeBudget(); const t0 = performance.now(); const e = mk(); out.ms.push(performance.now() - t0); out.n++;
+        if (!e) { out.nulls.push(name); return null; }
+        const q = scan(e); out.maxC = Math.max(out.maxC, q.cols); out.minSolid = Math.min(out.minSolid, q.solid);
+        if (q.bad || q.cols > FORGE_MAX_COLORS || q.solid < 4) out.bad.push(`${name}: ${q.bad} partial, ${q.cols} cols, ${q.solid} solid`);
+        return q; };
+      PIXEL_BIOMES.plains = false; PIXEL_BIOMES.forest = false; PIXEL_BIOMES.darkforest = true;
+      groundCacheReset(); pbTuftLists.clear(); forgeCache.clear(); forgeCachePx = 0;
+      pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+      const px = pbPx();
+      /* its undergrowth: the DEADGRASS kind (4), dead blades under a thorn
+         shoot, which no other biome draws — 3 variants x 5 lean frames */
+      for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++)
+        take(`tuft 4/${v}/${k}`, () => pbTuftSprite(4, v, k, B.DARKFOREST, px));
+      /* its trees: gnarl and darkpine, the two kinds pbTreeKind gives no
+         other biome, x 3 heights x 2 variants x 5 lean frames. The GLOWING
+         KNOT the spec asks for is a literal in both of them, so the colours
+         a baked tree really contains are checked for it below. */
+      const knotCols = new Set();
+      for (const kind of ['gnarl', 'darkpine']) for (let sb = 0; sb < 3; sb++) for (let v = 0; v < 2; v++) for (let k = -2; k <= 2; k++) {
+        const q = take(`tree ${kind}/${sb}/${v}/${k}`, () => pbTreeSprite(kind, sb, v, k, px, false));
+        if (q && q.set) for (const c of q.set) knotCols.add(c);
+      }
+      /* how close any baked tree pixel comes to the knot glow #9fe8c4: the
+         forge re-quantises, so the literal is not expected byte for byte */
+      {
+        const want = [0x9f, 0xe8, 0xc4];
+        let bestD = 1e9, bestC = 0;
+        for (const c of knotCols) {
+          const d = Math.abs(((c >> 16) & 255) - want[0]) + Math.abs(((c >> 8) & 255) - want[1]) + Math.abs((c & 255) - want[2]);
+          if (d < bestD) { bestD = d; bestC = c; }
+        }
+        out.knot = { dist: bestD, col: '#' + bestC.toString(16).padStart(6, '0'), cols: knotCols.size };
+      }
+      /* and its ground props — the thickest in the game at 0.13 a tile.
+         The list names roots twice, so the five distinct kinds are taken
+         once each; roots is the one it shares with the Forest. */
+      for (const kind of ['roots', 'glowshrooms', 'bones', 'thorns', 'deadlog']) for (let v = 0; v < 6; v++)
+        take(`prop ${kind}/${v}`, () => pbPropSprite(kind, v, px, true));
+      /* THE CROW. Like the deer and unlike the Meadow's bee it is a real
+         forged sprite: pbLifeMakeDef has a CROW branch, so both ground
+         frames (stand and peck) and all three wing frames bake for real,
+         both ways round. PB_LIFE_FLAP indexes frames 3, 2, 4, 2 — the
+         wings — and pbLifeSpriteOr falls back to frame 2, not 0, for a
+         bird in the air, so a crow mid-flight never drops to a standing
+         pose while its frame waits for a bake. */
+      const crowN0 = out.n;
+      for (let fr = 0; fr < 5; fr++) for (const face of [0, 1])
+        take(`crow ${fr}/${face}`, () => pbLifeSprite(PB_LIFE_CROW, fr, face, 0));
+      out.crow = { n: out.n - crowN0, pal: PB_LIFE_PAL.crow.K, sheen: PB_LIFE_PAL.crow.S,
+                   wings: /else g = pbLifeWingGrid\(0, fr - 2\)/.test(pbLifeMakeDef.toString()),
+                   restIsWing: /const rest = \(sp === PB_LIFE_CROW && fr >= 2\) \? 2 : 0;/.test(pbLifeSpriteOr.toString()) };
+      out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
+      /* THE DARK FOREST GROUND CHUNK BAKE. The Dark Forest is a narrower
+         band than the Forest on this seed — its densest 15x15 window holds
+         192 of 225 tiles, not 200+ — so the scan asks for 150. */
+      let pc = null;
+      for (let r2 = 0; r2 < 9000 && !pc; r2++) {
+        const tx = 60 + (r2 * 71) % (N - 120), ty = 60 + (r2 * 131) % (N - 120);
+        let n = 0;
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (biomeAt(tx + dx, ty + dy) === B.DARKFOREST) n++;
+        if (n >= 150) pc = [tx, ty, n];
+      }
+      out.gc = { chunks: 0, cold: -1, avg: -1, max: -1, tiles: GC_TILES, at: pc };
+      if (pc) {
+        debugSetPlayer({ x: pc[0], y: pc[1] }); debugSetCam(pc[0], pc[1]);
+        groundCacheReset(); camOffset();
+        /* the texture is generated lazily by the first Dark Forest tile that
+           asks for it, so the COLD chunk below carries the whole of
+           pbTexGen — and this one, unlike the Forest's, walks every art
+           pixel for its bare earth and moss AND lays 26 roots on top.
+           Reported, never gated (the biome recipe's step 4). */
+        pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+        const cx0 = Math.floor(pc[0] / GC_TILES), cy0 = Math.floor(pc[1] / GC_TILES);
+        let cv = null; const gms = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          freeBudget();
+          const t0 = performance.now();
+          cv = gcBake(cx0 + dx, cy0 + dy, cv) || cv;
+          gms.push(performance.now() - t0);
+        }
+        const warm = gms.slice(1);
+        out.gc.chunks = gms.length; out.gc.cold = gms[0];
+        out.gc.avg = warm.reduce((a, b) => a + b, 0) / warm.length;
+        out.gc.max = Math.max.apply(null, warm);
+        out.tex = { gen: pbStats.texGen, ms: pbStats.texMs };
+      }
+      PIXEL_BIOMES.darkforest = false; PIXEL_BIOMES.plains = true; PIXEL_BIOMES.forest = true;   // back to the switches that ship
+      groundCacheReset(); pbTuftLists.clear();
+      return out;
+    });
+    const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
+    const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
+    console.log(`S4 Dark Forest scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; crow sprites ${r.crow && JSON.stringify(r.crow)}; knot ${JSON.stringify(r.knot)}; ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
+    results.push([`Living World S4 Dark Forest forge (run6): every Dark Forest scenery sprite bakes for real — ${r.n} dead-grass tuft, gnarl-and-darkpine tree, ground-prop and CROW sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M. The GLOWING KNOT the spec asks for really survives the bake: of the ${r.knot ? r.knot.cols : '?'} colours the baked trees contain, the nearest to the literal #9fe8c4 is ${r.knot ? r.knot.col : '?'}, ${r.knot ? r.knot.dist : '?'} apart in summed channels after re-quantisation. And like the deer, the crow is a real forged sprite: ${r.crow ? r.crow.n : 0} of them, two ground frames and three wing frames both ways round (${r.crow && r.crow.wings}), in the crow's own near-black ${r.crow && r.crow.pal} with its blue sheen ${r.crow && r.crow.sheen}, and a bird in the air falls back to a WING frame rather than a standing pose (${r.crow && r.crow.restIsWing})`,
+      r.n >= 100 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
+      !!r.crow && r.crow.n === 10 && r.crow.wings && r.crow.restIsWing && r.crow.pal === '#2b2933' && r.crow.sheen === '#4d6196' &&
+      !!r.knot && r.knot.dist <= 60 &&
+      !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+    results.push([`Living World S4 Dark Forest perf (run6): a bake stays inside the 6 ms budget with the Dark Forest on — ${r.n} scenery and creature sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles Dark Forest) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks — the chunk with the THICKEST ground props in the game baked into it, 0.13 a tile against the Forest's 0.1; the first, cold chunk — which also generates the 192x192 Dark Forest ground texture (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it, a pass over every art pixel for the bare earth and the moss and then 26 roots laid on top) and bakes whatever roots, bones, thorns, dead logs and glow mushrooms it meets — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
+      avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
+  }
+
   if (errs.length) results.push(['S4 run6: no page errors (' + errs.slice(0, 3).join(' | ') + ')', false]);
   await b.close();
   let ok = true;
