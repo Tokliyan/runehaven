@@ -17653,6 +17653,13 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const xTexSame = eq(xTexA, xTexB), xIsForest = eq(xTexA, fTexX), xIsPlains = eq(xTexA, pTexX), xIsMeadow = eq(xTexA, mTexX);
           const colsOf = (t) => { const s = new Set(); for (let i = 0; i < t.length; i += 4) s.add(((t[i] << 24) | (t[i + 1] << 16) | (t[i + 2] << 8) | t[i + 3]) >>> 0); return s; };
           const xTexCols = colsOf(xTexA), fTexCols = colsOf(fTexX);
+          /* how much of a tile the texture actually PAINTS: pbTexGen hands back
+             a buffer whose untouched pixels are (0,0,0,0), so the painted share
+             is everything that is not transparent. The Dark Forest's is the
+             heaviest of any land biome's, which is the other half of why seven
+             colours is the right number for it rather than a thin one. */
+          const paintedOf = (t) => { let n = 0; for (let i = 3; i < t.length; i += 4) if (t[i]) n++; return 100 * n / (t.length / 4); };
+          const xPaint = paintedOf(xTexA), fPaint = paintedOf(fTexX), pPaint = paintedOf(pTexX), mPaint = paintedOf(mTexX), sPaint = paintedOf(W.pbTexGen(BX.SAND));
           const MAXCX = W.debugForgeInfo().FORGE_MAX_COLORS;
           const xTc = W.pbTuftColors(BX.DARKFOREST), fTcX = W.pbTuftColors(BX.FOREST), pTcX = W.pbTuftColors(BX.PLAINS), mTcX = W.pbTuftColors(BX.MEADOW);
           const toneBadX = ['dk', 'md', 'lt', 'tip'].filter(k => xTc[k] === fTcX[k] || xTc[k] === pTcX[k] || xTc[k] === mTcX[k]);
@@ -17661,9 +17668,10 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const xTexSrc = gameScript.slice(gameScript.indexOf('} else if (b === B.DARKFOREST) {', gameScript.indexOf('function pbTexGen(')),
                                            gameScript.indexOf('} else if (b === B.SAND) {', gameScript.indexOf('function pbTexGen(')));
           const xNoBlades = xTexSrc.indexOf('blades(') < 0;
-          results.push([`Living World S4 Dark Forest forge: the floor is the only home biome's with NO GRASS IN IT — the ${Math.sqrt(xTexA.length / 4) | 0}-art-px tileable texture is ${xTexCols.size} colours of the ${MAXCX} allowed, the FEWEST of any biome (the Forest's is ${fTexCols.size}), byte-identical when built twice (${xTexSame ? 'identical' : 'DRIFTED'}) and neither the Forest's (${xIsForest ? 'IDENTICAL' : 'its own'}), the Plains' (${xIsPlains ? 'IDENTICAL' : 'its own'}) nor the Meadow's (${xIsMeadow ? 'IDENTICAL' : 'its own'}); its branch of pbTexGen calls blades() not once (${xNoBlades}) — bare dark earth broken by a hash, a moss pass derived from PAL[B.DARKFOREST] through pbMix, 26 sinuous roots and 40 grit specks, and nothing that grows — and the tuft tones it derives from its own locked hue ${JSON.stringify(xTc)} differ from the Forest's ${JSON.stringify(fTcX)}, the Plains' and the Meadow's (${toneBadX.join(' ') || 'all four differ from all three'})`,
+          results.push([`Living World S4 Dark Forest forge: the floor is the only home biome's with NO GRASS IN IT — the ${Math.sqrt(xTexA.length / 4) | 0}-art-px tileable texture is ${xTexCols.size} colours of the ${MAXCX} allowed, half the Forest's ${fTexCols.size}, and it PAINTS ${xPaint.toFixed(1)}% of every art pixel against the Forest's ${fPaint.toFixed(1)}%, the Plains' ${pPaint.toFixed(1)}%, the Meadow's ${mPaint.toFixed(1)}% and the Sand's ${sPaint.toFixed(1)}% — the fewest colours over the heaviest cover of any land biome, which is what near-black soil needs and lawn does not (the water textures carry fewer colours still, but over less of the tile than this one); byte-identical when built twice (${xTexSame ? 'identical' : 'DRIFTED'}) and neither the Forest's (${xIsForest ? 'IDENTICAL' : 'its own'}), the Plains' (${xIsPlains ? 'IDENTICAL' : 'its own'}) nor the Meadow's (${xIsMeadow ? 'IDENTICAL' : 'its own'}); its branch of pbTexGen calls blades() not once (${xNoBlades}) — bare dark earth broken by a hash, a moss pass derived from PAL[B.DARKFOREST] through pbMix, 26 sinuous roots and 40 grit specks, and nothing that grows — and the tuft tones it derives from its own locked hue ${JSON.stringify(xTc)} differ from the Forest's ${JSON.stringify(fTcX)}, the Plains' and the Meadow's (${toneBadX.join(' ') || 'all four differ from all three'})`,
             xTexSame && !xIsForest && !xIsPlains && !xIsMeadow && xNoBlades &&
             xTexCols.size > 1 && xTexCols.size <= MAXCX && xTexCols.size < fTexCols.size && toneBadX.length === 0 &&
+            xPaint > fPaint && xPaint > pPaint && xPaint > mPaint && xPaint > sPaint &&
             gameScript.indexOf('[B.DARKFOREST]: ["#3c5c36", "#3a5a34"],') > 0 &&
             srcX('pbTuftColors').indexOf('const base = PAL[b] ? PAL[b][0] : "#8fb562";') > 0 &&
             gameScript.indexOf('if (p > 0.66 && hash2(x, y, 71) > 0.45) put(x, y, [50, 52, 38]);') > 0 &&

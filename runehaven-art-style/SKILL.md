@@ -53,6 +53,148 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2026-12-22 (Living World S4 — DARK FOREST, daily slice 6) — ON BRANCH `claude/stoic-tesla-fgbroc`, NOT SHIPPED
+`PIXEL_BIOMES.darkforest` ships **false** and nothing here is in `main`: the
+Dark Forest in the game today is exactly main's. Before/after GIFs for the
+owner are in `docs/nightly/darkforest-*.gif` (day, dusk, night, a wind
+closeup, a darkforest-plains border, plus one extra explained below); the full
+slice report is `docs/nightly/6.md`. The owner flips the switch after he has
+seen them. (The S4 branch name in `LIVING_WORLD_DAILY.md` is stale:
+`s4/breathing-land` was merged into `claude/stoic-tesla-fgbroc` on 15 Dec and
+that is where this slice stacks.)
+
+The Dark Forest's art was built before tonight; this slice gated it, reviewed
+it, measured it and repaired one defect. What it is, with the switch on:
+- **A floor with no grass in it — the only home biome's.**
+  `pbTexGen(B.DARKFOREST)` is the one branch of that function that never calls
+  `blades()`. It is a 192-art-px tileable texture of **7 colours**, half the
+  Forest's 14, painting **21.3% of every art pixel** against the Forest's
+  10.9%, the Plains' 7.2%, the Meadow's 9.0% and the Sand's 18.3% — the fewest
+  colours over the heaviest cover of any land biome. Bare dark earth broken by
+  a hash (14.9% of the tile across two browns-greens), a moss pass derived from
+  `PAL[B.DARKFOREST]` through `pbMix` (4.1%), **26 sinuous roots** and 40 grit
+  specks. Only the moss is derived; the rest are literals (see below).
+- **The sparsest undergrowth in the game.** `pbTuftPlan` gives it
+  `[h > 0.82 ? 1 : 0, 4]` — the **DEADGRASS** kind, five dead blades under one
+  thorn shoot, which no other biome draws. Measured: **0.1918 tufts a tile**
+  against the Forest's 0.2800 (x0.69) and the Plains' 0.5549 (x0.35), and
+  **100% of them** deadgrass: one kind, one plan, no second noise field.
+- **The thickest ground props anywhere.** `PB_PROP_P.darkforest` **0.13** a
+  tile (measured 12.45%) from roots, glowshrooms, bones, roots, thorns and
+  deadlog — roots named twice, so a third of them — all baked into the ground
+  chunk. **1.99% of Dark Forest tiles** carry the glowshroom patch the night
+  lights stand on.
+- **Two tree kinds of its own**, `gnarl` and `darkpine` at 38% / 62%, which
+  `pbTreeKind` hands to no other biome, on **47.3%** of its tiles. The glowing
+  knot the spec asks for is real: run6 finds the literal `#9fe8c4` in the baked
+  trees' colours at distance **0** after re-quantisation.
+- **The one biome whose three tree heights really are three.** Over 380 trees
+  that actually stand: **27.1% / 44.7% / 28.2%**, because `DARKFOREST_H_T` 0.24
+  leaves all three of `pbTreeSize`'s buckets open where the Forest's 0.42 cuts
+  its smallest to 5.3% and the Plains' 0.965 leaves only one reachable. Not
+  designed — it fell out of a threshold — but it is the counter-example to the
+  Forest entry's finding below.
+- **Crows, and crows are a day bird** — the opposite of the Forest's deer.
+  `pbLifeDayW` gives the crow 1 by day, 0.6 at dusk and 0.35 past nightAlpha
+  0.5. Measured at the busiest field: 9 candidates at dawn, **10 at midday**, 6
+  at 0.45, 4 at 0.55 and **0 at 0.75**, all inside the module's cap of 24.
+  Unlike the deer its habitat does **not** reach past its own biome.
+- **Glow mushrooms, their night lights and ground mist — this biome's alone.**
+  4 mushroom patches breathing at every hour (faint by day, strong at night,
+  cap 24); the lights they hand `collectLights()` are **0 at midday and 4 from
+  dusk on**; 12-22 puffs of mist at every hour (cap 54), thicker at night,
+  parting around the local player. The dapple is rare and dim here (`hash2 <
+  0.03` against the Forest's 0.11, at 0.55 of the alpha): 13 at midday, none
+  from dusk. **Light shafts are refused it** — `kS` is gated on the Forest's
+  switch — so a Dark Forest clearing never gets one.
+- **Repaired tonight:** a lifted crow's wing frame came from `pbLife_T`, the
+  rAF timestamp, so two clients watching the same crow burst out of the same
+  tree at the same world moment drew its wings on different beats. Both flap
+  sites are now `((pbLife_Ts * 10.5) | 0)` — the world clock, same rate
+  (1000 / 95), same lockstep, same look. The scare TIMELINE stays on
+  `pbLife_T` on purpose: a scare is local by design, and it is the animation
+  phase, not the trigger, that must agree. **This is the THIRD copy of the
+  defect slice 4 found in the bee and slice 5 in the deer** — both of those
+  named `pbLifeStepDragon` as the last one and both missed the crow. After
+  tonight `pbLifeStepDragon` really is the only one left, and it is the coast
+  slice's.
+- **Four things the spec asks for that do not exist** (all measured in
+  `docs/nightly/6.md`): **cobwebs**, **wet sheen** and **pale eyes that blink
+  and vanish** are nowhere in the file — this biome's "hay bales". **Bats** are
+  the Forest's fireflies again: there is no bat in S4, but `maybeSpawnFlock`
+  turns the generic bird flock into bats whenever nightAlpha passes 0.4 —
+  `Math.random`-driven, camera-local, flown over any biome, ungated by
+  `PIXEL_BIOMES`, and at NIGHT rather than at dusk, which is what the row asks
+  for. Nothing was invented. And **the near-black soil is not near-black**:
+  `PAL[B.DARKFOREST]` is `#3c5c36`, a dark green, so at the default zoom the
+  floor reads as dark green with brown speckle.
+- **Known problems, none fixed in this slice:** **"Wind motion: Off" does not
+  stop the ground mist** — at amp 0 its drift is still 0.05 tiles a second, a
+  bank crossing ±2.40 tiles a cycle against ±4.78 at Full, and the cycle's
+  envelope and re-hash run regardless; this is the **same design call** the
+  owner has reserved about the tide (coast note 2) and about the forest's
+  dappled light, and **one answer settles all three**. **The air module's
+  per-chunk lists and mist cells survive a world rebuild** — `pbOnGroundReset`
+  clears only `pbTuftLists`, while `pbAirChunks` and `pbAirCells` have no reset
+  hook and `tileCache.clear()` is called from five places in worldgen; the fix
+  is one line in a function shared with the Forest's light and the coast's
+  shores, and the Forest ships ON. **`canopy()` leans the gnarl backwards**,
+  the same defect slice 5 found in the broad canopy — re-derived for the gnarl
+  at size 2, frame 2 the offset runs 0 → 0.96 → 3.30 → 1.66 px going up the
+  tree — affecting 37.7% of Dark Forest trees; the darkpine builds its own
+  tiers and gets it right. **"Mushrooms pulse in time" — they do not**: each
+  patch's phase is two independent tile hashes, so the fix is removing a phase,
+  not adding a clock. **The Dark Forest's dapple is drawn WARM** though the
+  code's own comment calls it cold, and its maximum alpha of 0.726 means it can
+  never reach the brightest level. **The roots are scribbly, as the owner
+  said** — 26 random walks, one pixel plus a darker one below, no outline, no
+  lit side, repeating on the 192-px lattice; reported, not redrawn, as the
+  slice instructs. **Tree, prop and tuft colours are literals**, only the
+  texture's moss derived from `PAL` (and `pbTuftDraw` computes `g` and `tipC`
+  for every Dark Forest tuft bake, which kind 4 never reads). **The live
+  layers are not snapped to whole backing pixels.**
+- **This skill's own locked palette table is out of date for every alt shade.**
+  It gives Dark forest `#3c5c36 / #375631`; the code has
+  `["#3c5c36", "#3a5a34"]`. Systemic, not this biome's — Plains table `#89b05c`
+  against code `#8cb25f`, Forest `#6f9e50` against `#729f52`, and so on for all
+  twelve rows, with the code's alts at roughly half the contrast the table
+  asks for. Every top face matches exactly. This predates S4 by a long way and
+  is **recorded rather than silently rewritten**: the locked table is the
+  owner's to change.
+- **Cost.** Real frames per second at the Dark Forest spot, interleaved on/off
+  in one session on top of the Plains and Forest that already ship
+  (`debug/s4fps.js darkforest 0.45`): **x0.962 at zoom 1.0 and x0.907 at the
+  1.6x default**, limit 1.15 — cheaper than the live art it replaces, as all
+  three before it. In deterministic canvas operations (run4): **x0.685** baked,
+  x1.008 worst case with the forge off. A warm ground chunk bakes in 1.49 ms
+  (2.00 worst). **The cold chunk took 7.20 ms, over the 6 ms budget** — the
+  first time in S4 — of which **5.40 ms is `pbTexGen`**, the dearest texture of
+  the four by a wide margin (the Forest's 2.80, the Meadow's 1.60) because it
+  walks every art pixel and then lays 26 roots on top. The recipe's step 4 says
+  report it and do not gate it, so it is reported; slice 5 warned this was
+  coming. Also at a limit: the most colours any baked Dark Forest sprite uses
+  is **40 — exactly the cap**.
+- **Gates.** run4 2212 -> **RUN4_SKILL**, run6 29 -> **31 PASS / 0 FAIL**, run3
+  and run5 clean (1366 coverage draws). **11 of 11 mutations caught.** Two of
+  them are caught by the parity gate alone, and structurally so: both light
+  passes return early when neither forest nor darkforest is on, so the
+  light/air gate's own "switch off" rows never reach a mushroom or mist pass
+  that has stopped asking the switch — only the gate that runs with the Forest
+  ON, which is what ships, gets there. One of tonight's gates was **corrected
+  after it over-claimed** (the floor's "fewest colours of any biome" is false —
+  Sand and the water textures have fewer) and now asserts five true
+  comparisons where it asserted one. **Gate integrity:** count only rose, no
+  gate silenced, no threshold moved, zero deleted lines in
+  `git diff -U0 c76dd0f..HEAD -- debug/`, and the only `runehaven.html` change
+  is the crow's two wing-clock lines and their comment.
+- Do not reintroduce: an ambient frame picked from `pbLife_T` instead of the
+  world clock (this is the third biome running, and only the dragonfly is
+  left); a Dark Forest tuft keyed without its biome; light shafts in the Dark
+  Forest; a Dark Forest prop list that drops `glowshrooms`, so the glow lights
+  stand on nothing; changing where the Dark Forest's trees, tufts or props
+  stand; redrawing the roots in a biome night; a gradient anywhere in the
+  forged ground.
+
 ### 2026-12-14 (Living World S4 — FOREST, daily slice 5) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.forest` ships **false** and nothing here is in `main`: the Forest
 in the game today is exactly main's. Before/after GIFs for the owner are in
