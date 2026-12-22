@@ -23232,6 +23232,22 @@ function pbLifeStepCrow(g, u) {
         if (L.ux === 0 && L.uy === 0) { L.ux = 0.7; L.uy = 0.7; }
       }
     }
+    /* Slice 6 review: a lifted crow's WING FRAME is the world clock's, like
+       every other frame this function picks (pbLife_Ts * 1.15 for the peck)
+       and like the bee's wings after slice 4's repair and the deer's bolt
+       after slice 5's. pbLife_T is ms since THIS page loaded, so two clients
+       watching the same crow burst out of the same tree at the same world
+       moment drew its wings on different beats — the one thing the
+       ambient-life pillar says must never happen. Same rate as before
+       (1000 / 95 = 10.5 beats a second, rounded exactly as the deer's was),
+       same lockstep inside a flock, so the lift-off looks as it did. The
+       scare TIMELINE below stays on pbLife_T on purpose: a scare is local by
+       design (only this client's player frightened this crow), and it is the
+       animation phase, not the trigger, that has to agree between clients.
+       This is the THIRD copy of the same defect; slices 4 and 5 both named
+       pbLifeStepDragon as the last one and both missed the crow. After
+       tonight pbLifeStepDragon really is the only one left, on
+       pbLife_T / 52, and it is the coast slice's. */
     if (L) {
       const age = (pbLife_T - L.t0) / 1000;
       if (age < 0) { pbLifeAdd(0, PB_LIFE_CROW, x, y, zs, 0, 0, pbLife_Fc, 0, pbLife_Al, 0); continue; }                // alarmed, not yet gone
@@ -23240,13 +23256,13 @@ function pbLifeStepCrow(g, u) {
         if (age < PB_LIFE_CROW_OUT) {
           const D = age * 4.6, alt = 82 * (1 - Math.exp(-age / 1.15)) + 3, ax = x + L.ux * D, ay = y + L.uy * D;
           const sdx = L.ux - L.uy;
-          pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_T / 95) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
+          pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_Ts * 10.5) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
         }
         continue;
       } else {
         const r = (age - PB_LIFE_CROW_GONE) / (PB_LIFE_CROW_BACK - PB_LIFE_CROW_GONE), q = 1 - r * r * (3 - 2 * r), D = 25 * q, alt = 82 * q + 2 * (1 - q);
         const ax = x + L.ux * D, ay = y + L.uy * D, sdx = -(L.ux - L.uy);
-        pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_T / 95) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
+        pbLifeAdd(1, PB_LIFE_CROW, ax, ay, zs, alt, PB_LIFE_FLAP[(((pbLife_Ts * 10.5) | 0) + i) & 3], sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
         continue;
       }
     }
