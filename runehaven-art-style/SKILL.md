@@ -53,6 +53,96 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2026-12-24 (Living World S4 — COAST AND WATER, daily slice 8) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.coast` ships **false** and nothing here is in `main`: the sea in
+the game today is exactly main's. The sixth and last forged biome of S4, and
+the one night of the six that is mostly a repair — four of the five coast notes
+the 1a review left on 2026-11-24, fixed with a gate each, plus the last copy of
+the ambient-life clock bug. Report and five GIFs: `docs/nightly/8.md`,
+`docs/nightly/coast-*.gif`.
+
+- **The tide stops running onto the bank.** The bright foam line sits 0.08 of a
+  tile out in the water and that inset is SHIPPED art, so it did not move; the
+  swash is clamped instead. `PB_AIR_TIDE_RUN` 0.04 caps the RUN-UP (the retreat
+  keeps its full `PB_AIR_TIDE_A` 0.12). One tile of inward offset is 19.677 px
+  perpendicular to the shore edge, so the line's centre sat 0.787 px onto the
+  bank for 26.8% of every 14 s cycle before tonight — the fixed defect **foam on
+  the grass of vertical shores**, dormant behind the switch. Measured over 420
+  shore tiles: the centre now reaches the edge 0 times.
+- **No foam on the south and east shores** (the locked rule, the owner's answer
+  3 of Sun 20 Dec 2026). `pbDrawWaterExtras` had been laying two strokes along
+  every south and east edge, where the land stands IN FRONT of the water and a
+  stroke lands on the bank — the "white L-brackets" Gauntlet S2 R3 removed from
+  `render()`. Both strokes are gone and so is everything that existed only for
+  them: `pbAirSeg`, both segment batches, both foam palettes, `PB_AIR_LV`.
+  `st.foamSE` stays as the counter that proves it holds at 0. The wet-sand band
+  on those edges stays — the rule is about foam.
+- **The tide's screen offsets snap to whole backing pixels** (`pbAirSnapD`),
+  like everything else in the air module. It snaps the DELTA, not the point, so
+  a zero offset is still exactly zero and the shipped surf has not moved.
+- **The wet band travels with the line above it.** Under the north and west foam
+  it was pinned to the tile edge while the bright line moved up to 2.4 px up the
+  beach; it takes the same swash offset now.
+- **The dragonfly's wing is on the world clock** (`pbLife_Ts * 19.2`, the same
+  rate as the old `pbLife_T / 52`). This was the LAST copy of the defect slices
+  4, 5 and 6 each fixed one of — the bee, the deer, the crow. Every frame of
+  every ambient creature in the module is now a pure function of the world clock
+  and the tile hash, which is what the ambient-life pillar asks for.
+- **What the coast is, measured.** One switch covers THREE terrain ids (SHALLOW,
+  WATER, DEEP) and so three ground textures, 4, 3 and 3 colours of the 40
+  allowed; only SHALLOW carries the floor you can see through, which is why it
+  is the busiest at 12.2% of its art pixels against WATER's 2.9% and DEEP's
+  1.7%. It is the only forged biome with NO tree AND no ground prop. Its reeds
+  and lily pads are the only tufts in the game drawn in another biome's palette
+  (the Meadow's), which is how a water plant reads green against blue with no
+  new entry, and the lily pad is the only tuft kind whose lean frame is folded
+  to 0 — a pad floats, it has no blade to bend.
+- **The lily pad very nearly cannot grow, and nothing was changed about it.**
+  `pbTuftPlan` wants a SHALLOW tile with NO cardinal land neighbour, but
+  `biomeAt` only makes a tile SHALLOW where a cardinal neighbour IS land. Over
+  2500 SHALLOW tiles scanned across the map: 2500 shore, 0 open, 0 lily pads,
+  1534 reeds. Reported for the owner, as slice 6 reported that crows cannot
+  live under the Dark Forest's canopy.
+- **Absent and reported, never invented:** the README Coast row's floating weed,
+  wooden pier stubs and shells (no `coast` key in `PB_PROP_P` at all) and its
+  shoreline tree reflections (the only reflection in the game is the Tower's,
+  which is v8 and shipped).
+- **Cost.** Real frames per second at the shoreline, interleaved on/off in one
+  session: **x1.038** at zoom 1 and **x1.013** at 1.6, limit 1.15. Canvas
+  operations x1.041 baked and x1.023 with the forge off. 46 sprites bake at
+  0.08 ms each, 33 colours at most. A warm shoreline ground chunk is 1.21 ms;
+  the cold one is **4.90 ms**, inside the 6 ms budget, and it is the only cold
+  chunk in S4 that may generate three ground textures at once — it generated
+  3 in 3.20 ms.
+- **Gates.** run4 2234 -> **2243 PASS / 0 FAIL** (nine new, COAST 1-9), run6
+  33 -> **35 PASS / 0 FAIL**, run3 and run5 clean (1366 coverage draws). **13
+  mutations, 13 caught.** Two gates above this slice were UPDATED and neither
+  relaxed, each with its reason in the file: slice 1a's surf clause now pins
+  `pbAirSnapD` and measures the DRAWN point against the world-space one
+  quantised to the backing grid, and slice 7b's mist clause pins the tide
+  through `pbAirTide`'s whole body rather than one expression.
+- **One real defect the fresh-context review caught and this slice fixed:**
+  snapping each screen axis on its own moves the swash off the shore edge's
+  normal by up to 0.671 px at view scale 1, which was more than the margin
+  `PB_AIR_TIDE_RUN` 0.06 left — at a view scale near 1.1364 the foam line's
+  centre landed ON the edge. The clamp is 0.04 now and the gate measures the
+  drawn line over 61 view scales instead of the pre-snap number.
+- **Known and reported, not fixed** (all in `docs/nightly/8.md` with numbers):
+  the clamp fixes the line's CENTRE, so 0.413 px of the 2.4 px stroke still
+  reaches past the edge onto the bank's cliff FACE — making that zero needs a
+  0.019 clamp (no swash at all) or a move of the shipped inset, which wants its
+  own slice; the one-sided clamp flat-tops the swash, so the waterline parks for
+  about 27% of each cycle while the band under it keeps changing; snapping per
+  tile puts a ~0.9 px kink in the band about every 4 tiles; the south and east
+  wet bands still carry no tide offset; and `PAL[B.SHALLOW]` `#6fb0c4` is a
+  shipped addition to this skill's locked palette (the skill's "Shallow water
+  #43859e" is this file's `B.WATER`) that the palette block does not yet name.
+- Do not reintroduce: a foam stroke on a south or east shore; a swash that
+  carries the bright line's centre past the shore edge; a tide offset that is
+  not on the backing-pixel grid; a wet band pinned to the tile edge while the
+  line above it moves; a creature frame driven by `pbLife_T` rather than the
+  world clock.
+
 ### 2026-12-21 (Living World S4 — SAND and DARK FOREST follow-ups, daily slice 7b) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.sand` and `PIXEL_BIOMES.darkforest` both ship **false** and
 nothing here is in `main`: the beach and the Dark Forest in the game today are
