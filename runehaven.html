@@ -23614,7 +23614,17 @@ function debugPbLifeFind(name) {
 const PB_AIR_CH = 16, PB_AIR_CHUNKS_MAX = 140, PB_AIR_BUILDS = 4;       // chunk side, chunks kept, builds a frame
 const PB_AIR_SHIFT = HZ / (2 * IH2);        // a drop of HZ px, in tiles along either world axis: 0.727 (FOAM_FRONT_T = 1 - this)
 const PB_AIR_TIDE_S = 14, PB_AIR_TIDE_A = 0.12, PB_AIR_TIDE_SLOPE = 0.09;   // TUNABLE: tide period (s), swash (tiles), phase per tile along a shore
-const PB_AIR_TIDE_RUN = 0.06;   // TUNABLE (coast note 1): the most of the swash that may run UP the beach, in tiles. The bright foam line sits 0.08 of a tile out in the water and that inset is SHIPPED art, so it does not move; an unclamped 0.12 swash carried the line's centre 0.79 px onto the bank for 26.8% of every cycle, which is the art skill's fixed defect "foam on the grass of vertical shores". Under 0.08 the centre stops short of the shore edge at every phase. The RETREAT keeps its full 0.12.
+const PB_AIR_TIDE_RUN = 0.04;   /* TUNABLE (coast note 1): the most of the swash that may run UP the beach, in tiles.
+   The bright foam line sits 0.08 of a tile out in the water; that inset is SHIPPED art and does not move. One tile of
+   inward offset is 484 / sqrt(605) = 19.677 px perpendicular to the shore edge, so the shipped line's centre sits 1.574 px
+   out on the water. An unclamped 0.12 swash carried it 0.787 px onto the bank for 26.8% of every cycle, which is the art
+   skill's fixed defect "foam on the grass of vertical shores". The clamp has to clear the SNAP as well as the inset: the
+   offset is rounded on each screen axis independently (note 3), which can move it off the edge normal by as much as
+   (IW2 + IH2) / (2 * sqrt(IW2^2 + IH2^2)) = 0.671 px at view scale 1, and less at every scale above it. 0.04 runs the
+   line 0.787 px up, leaving 1.574 - 0.787 = 0.787 px, so the worst the snap can do is 0.116 px and the centre still
+   stops on the water side at every phase and every scale. 0.06 did not: its 0.394 px was smaller than the snap's reach,
+   and at a view scale near 1.1364 the snapped line landed ON the shore edge (the fresh-context review measured it). The RETREAT keeps its full 0.12. The 2.4 px STROKE still reaches 0.413 px past the edge at
+   the crest, onto the bank's cliff FACE rather than its grass top; docs/nightly/8.md puts that to the owner. */
 const PB_AIR_POLY_CAP = 96;                                              // wet-sand quads per alpha level (coast note 5 took the south/east foam strokes, and their own batch, out)
 const PB_AIR_GLINT_CAP = 40, PB_AIR_GLINT_S = 0.6;                       // TUNABLE: most glints on screen, life of one (s)
 const PB_AIR_DAPPLE_CAP = 96;                                            // TUNABLE: most light patches on the forest floor

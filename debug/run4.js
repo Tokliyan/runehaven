@@ -16180,11 +16180,26 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              screen-space form draws the same points the world-space form
              drew. Together with the S2 pair, the text and the picture are
              tied back together: moving the surf now means editing a line one
-             of the three gates pins. */
+             of the three gates pins.
+
+             UPDATED BY THE COAST SLICE, and the reason is the 1a review's own
+             finding 6, which this slice fixes: the tide's screen offsets were
+             the one thing in the S4 air module not snapped to whole backing
+             pixels, so the foam line rasterised at a new sub-pixel phase every
+             frame. They go through pbAirSnapD now. That makes the old claim —
+             "the screen-space form lands on the world-space point to 1e-9" —
+             false by design, so it is REPLACED by a stronger pair rather than
+             dropped: the drawn point is the world-space point QUANTISED to the
+             backing-pixel grid (asserted exactly, not within a tolerance), and
+             where the offset is zero the two are still bit-identical, which is
+             what proves render()'s shipped foam has not moved. The old form
+             passed the first of those two and would fail nothing; the new form
+             pins the snap as well as the offset. */
           {
             const foamAt4 = gameScript.indexOf('// Foam where shallow water laps against land (2026-07-11)');
             const foam4s = gameScript.slice(foamAt4, gameScript.indexOf('} else if (b === B.LAVA) {', foamAt4));
-            const OFF_DEF = 'const tdx = td * IW2, tdy = -td * IH2, t2x = td2 * IW2, t2y = -td2 * IH2;';
+            const OFF_DEF = 'const tdx = pbAirSnapD(td * IW2), tdy = pbAirSnapD(-td * IH2), t2x = pbAirSnapD(td2 * IW2), t2y = pbAirSnapD(-td2 * IH2);';
+            const SNAP_DEF = 'function pbAirSnapD(d) { const S = VIEW_SCALE || 1; return Math.round(d * S) / S; }';
             const TD_DEF = 'const td = pbAirTide(tx, ty, 0), td2 = pbAirTide(tx, ty, 0.6);';
             const STROKES = [
               'ctx.beginPath(); ctx.moveTo(ax + tdx, ay + tdy); ctx.lineTo(bx2 + tdx, by2 + tdy); ctx.stroke();',
@@ -16200,6 +16215,9 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             const o00 = W.worldToScreen(0, 0, 0), o10 = W.worldToScreen(1, 0, 0);
             const IW2x = o10[0] - o00[0], IH2x = o10[1] - o00[1];
             let offBad4 = 0, offMax4 = 0, phases4 = 0;
+            /* the view scale READ, never set: debugSetZoom would move the zoom
+               this block's later clauses stand at, debugGroundCache only reports */
+            const SCALE4 = (typeof W.debugGroundCache === 'function' ? (W.debugGroundCache().VIEW_SCALE || 1) : 1);
             for (let i = 0; i < 240; i++) {
               const tx = 40 + (i * 7) % 900, ty = 70 + (i * 13) % 900;
               const td = (i % 2 ? 1 : -1) * 0.12 * Math.sin(i * 0.37), nEnd = i % 3 ? 1 : 0.2727;
@@ -16210,22 +16228,42 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               /* the screen-space form the file now draws */
               const sN0 = W.worldToScreen(tx, ty + 0.08, -16), sN1 = W.worldToScreen(tx + nEnd, ty + 0.08, -16);
               const sW0 = W.worldToScreen(tx + 0.08, ty, -16), sW1 = W.worldToScreen(tx + 0.08, ty + nEnd, -16);
-              const tdx = td * IW2x, tdy = -td * IH2x;
+              /* the offset the file really applies: snapped to whole backing
+                 pixels by pbAirSnapD (the coast slice, 1a finding 6) */
+              const tdx = W.pbAirSnapD(td * IW2x), tdy = W.pbAirSnapD(-td * IH2x);
               const pairs = [[wN0, [sN0[0] + tdx, sN0[1] + tdy]], [wN1, [sN1[0] + tdx, sN1[1] + tdy]],
                              [wW0, [sW0[0] - tdx, sW0[1] + tdy]], [wW1, [sW1[0] - tdx, sW1[1] + tdy]]];
               for (const [a, b] of pairs) {
                 const d = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
                 if (d > offMax4) offMax4 = d;
-                if (d > 1e-9) offBad4++;
+                /* the drawn point is the world-space point QUANTISED: it differs
+                   from it by the whole-backing-pixel rounding the offset took,
+                   and by no more than that rounding can account for */
+                if (d > 0.5 / SCALE4 + 1e-9) offBad4++;
               }
+            }
+            /* and a swash of zero adds EXACTLY zero, at every view scale the game
+               can be at, so the foam it ships today has not moved a pixel: with
+               the coast switch false pbAirTide returns 0 and this is the offset
+               that 0 becomes */
+            let zeroBad4 = 0;
+            for (let i = 0; i < 120; i++) if (W.pbAirSnapD(0 * IW2x) !== 0 || W.pbAirSnapD(-0 * IH2x) !== 0) zeroBad4++;
+            /* every snapped offset really is a whole number of backing pixels */
+            let snapBad4 = 0;
+            for (let i = 0; i < 240; i++) {
+              const td = (i % 2 ? 1 : -1) * 0.12 * Math.sin(i * 0.37);
+              const dx = W.pbAirSnapD(td * IW2x), dy = W.pbAirSnapD(-td * IH2x);
+              if (Math.abs(dx * SCALE4 - Math.round(dx * SCALE4)) > 1e-9 || Math.abs(dy * SCALE4 - Math.round(dy * SCALE4)) > 1e-9) snapBad4++;
             }
             /* and the swash is still a real swash, not a dead constant */
             const tideInfo4 = W.debugPbAirInfo ? W.debugPbAirInfo().tide : null;
-            results.push([`Living World S4 surf (slice 1a's own repair): the tide is the ONLY thing moved onto the foam's screen points, and it moves them exactly where the world-space form put them — the four stroke lines and the two offset definitions are pinned (${strokeBad4.length} off), the block draws those four strokes and no fifth (${allStrokes4}), and over ${phases4 * 4} tile-and-phase probes the screen-space offset lands on the world-space point to ${offMax4.toExponential(1)} px (${offBad4} over 1e-9); swash ${tideInfo4 ? tideInfo4.swash : '?'} tiles on a ${tideInfo4 ? tideInfo4.periodS : '?'} s period`,
+            results.push([`Living World S4 surf (slice 1a's repair, SNAPPED by the coast slice): the tide is the ONLY thing moved onto the foam's screen points, it moves them where the world-space form put them, and it now moves them in whole BACKING PIXELS — the four stroke lines, the offset definition and pbAirSnapD itself are pinned (${strokeBad4.length} strokes off), the block draws those four strokes and no fifth (${allStrokes4}), and over ${phases4 * 4} tile-and-phase probes the drawn point sits on the world-space point to within half a backing pixel at view scale ${SCALE4} (worst ${offMax4.toFixed(4)} px, ${offBad4} outside the snap), with every one of ${240} snapped offsets a whole number of backing pixels (${snapBad4} off) and a zero swash still bit-identical to the unoffset point (${zeroBad4} of 120 probes off) — which is what proves the surf the game SHIPS has not moved, since pbAirTide is exactly 0 while the coast switch is false; swash ${tideInfo4 ? tideInfo4.swash : '?'} tiles on a ${tideInfo4 ? tideInfo4.periodS : '?'} s period, run-up clamped to ${tideInfo4 ? tideInfo4.run : '?'} under the bright line's 0.08 inset`,
               foamAt4 > 0 && strokeBad4.length === 0 && allStrokes4 === 4 &&
               foam4s.indexOf(OFF_DEF) > 0 && foam4s.indexOf(TD_DEF) > 0 &&
-              offBad4 === 0 && offMax4 < 1e-9 && phases4 === 240 &&
-              !!tideInfo4 && tideInfo4.swash > 0 && tideInfo4.periodS > 0]);
+              gameScript.indexOf(SNAP_DEF) > 0 &&
+              offBad4 === 0 && phases4 === 240 && snapBad4 === 0 && zeroBad4 === 0 &&
+              !!tideInfo4 && tideInfo4.swash > 0 && tideInfo4.periodS > 0 &&
+              tideInfo4.run > 0 && tideInfo4.run < 0.08]);
           }
 
           /* ---- FORGE: stable keys, <= 40 colours, inside the cache budget
@@ -18997,6 +19035,9 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             mRmB = airAt(T0 + 600000, 'full', true);
             W.setSetting('reduceMotion', false);
           }
+          /* pbAirTide and pbAirTideTh, read whole: see the pin at the end */
+          const qSrcOf = (name) => { const i = gameScript.indexOf('function ' + name + '('); return i < 0 ? '' : gameScript.slice(i, gameScript.indexOf('\n}', i) + 2); };
+          const qSrcTide = qSrcOf('pbAirTide');
           const mFroze = !!mOffA && !!mOffB && mOffA.sig === mOffB.sig;
           const mMoved = !!mFullA && !!mFullB && mFullA.sig !== mFullB.sig;
           const mRmFroze = !!mRmA && !!mRmB && mRmA.sig === mRmB.sig;
@@ -19009,10 +19050,19 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('const frz = still || !WIND.amp;') > 0 &&
             gameScript.indexOf('const spd = frz ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;') > 0 &&
             gameScript.indexOf('const age = frz ? CYC * 0.5 : (tS + cell.ph) % CYC, k = frz ? 0 : Math.floor((tS + cell.ph) / CYC) & 255;') > 0 &&
-            /* the three the same answer leaves alone, pinned so a later night
-               cannot quietly freeze them too */
-            gameScript.indexOf('const td = still ? 0 : PB_AIR_TIDE_A * Math.sin(th), td2 = still ? 0 : PB_AIR_TIDE_A * Math.sin(th - 0.6);') > 0 &&
-            gameScript.indexOf('const wet = still ? 0 : pbAirWet(th);') > 0]);
+            /* The three the same answer leaves alone, pinned so a later night
+               cannot quietly freeze them too. UPDATED BY THE COAST SLICE: the
+               tide's own line moved — the swash is read through pbAirTide now,
+               so that one function can clamp its run-up (coast note 1) — and
+               the pin follows it. It also asserts MORE than the literal did:
+               pbAirTide's whole body is read and shown to contain no wind
+               AMPLITUDE and no wind SETTING at all, only the world clock
+               through pbAirTideTh, which is a stronger way of saying "Wind
+               motion Off cannot stop the tide" than pinning one expression. */
+            gameScript.indexOf('      const td = pbAirTide(tx, ty, 0);') > 0 &&
+            gameScript.indexOf('const wet = still ? 0 : pbAirWet(th);') > 0 &&
+            !/WIND\.amp|WIND\.s\b|SETTINGS\.wind/.test(qSrcTide) &&
+            gameScript.indexOf('function pbAirTideTh(tx, ty, lag) { return 6.2832 * WIND.tS / PB_AIR_TIDE_S + (tx + ty) * PB_AIR_TIDE_SLOPE - (lag || 0); }') > 0]);
         }
       } catch (e) { results.push(['Living World S4 slice 7b: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
@@ -19026,6 +19076,712 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         try { if (qZoom !== null) W.debugSetZoom(qZoom); } catch (e) { /* the zoom was already back */ }
         try { W.debugSetWeather({ force: qWeather, update: true }); } catch (e) { /* the weather was already back */ }
         try { if (qSeed !== null) W.debugWorldSeedSet(qSeed); } catch (e) { /* the world was already back */ }
+      }
+    }
+
+    /* ============ Living World S4 — COAST AND WATER (daily slice 8) ======
+       The biome recipe's step 1: gates for the COAST only, in run4 (the
+       real-canvas half is run6's section 13). Nothing above this block is
+       touched by it — it has its own clock, seed, weather and bake
+       stand-ins and hands every one of them back in its own finally. Two
+       gates ABOVE it do change, and the reason is written into each: the
+       slice 1a surf gate and the slice 7b mist gate both pin lines this
+       slice edits, and each now asserts the new truth and asserts MORE
+       than it did.
+
+       The coast is the sixth and last forged biome of S4 and the odd one
+       of all six. It is not a biome at all in the usual sense: pbKeyOfB
+       maps THREE terrain ids to the one key `coast` (SHALLOW, WATER and
+       DEEP), so "the coast" is the whole sea plus its edge. It has no
+       forged tree (like Sand) AND no ground props at all (unlike every
+       other forged biome, Sand included) — PB_PROP_P has no `coast` entry,
+       so the README's "floating weed, wooden pier stubs, shells" simply do
+       not exist for it and are REPORTED, not invented. Its tufts are the
+       two kinds nothing else asks for, REEDS on the shore tiles and LILY
+       PADS out in the open shallows, and they are the only tufts in the
+       game drawn in another biome's palette (pbTuftColors(B.MEADOW), so
+       they read as green water plants and add no palette entry). Its life
+       is the FISH shadow and the DRAGONFLY, plus the GULL's second habitat
+       over open water. And it owns the one effect in S4 that runs on a
+       clock of its own rather than on the wind: THE TIDE.
+
+       Tonight is the tide's night. Four of the five findings the 1a review
+       left for this slice are fixed here, with a gate each (COAST 6):
+         note 1  the swash ran further up the beach than the bright foam
+                 line's 0.08 inset, so the line's centre sat on the LAND
+                 side of the shore edge for 26.8% of every 14 s cycle — the
+                 art skill's FIXED defect "foam on the grass of vertical
+                 shores". PB_AIR_TIDE_RUN 0.06 clamps the run-up under the
+                 inset; the retreat keeps its full 0.12.
+         note 3  the tide's screen offsets now snap to whole backing pixels
+                 (pbAirSnapD), like everything else in the air module.
+         note 4  the wet-sand band under the north and west foam takes the
+                 same swash offset the line above it takes, so the band and
+                 the line travel together.
+         note 5  NO FOAM on the south and east shores. The owner answered it
+                 on Sun 20 Dec 2026 (answer 3): none, follow the art skill's
+                 locked rule. The two strokes and their whole batch are gone.
+       Note 2 the owner answered the other way — the tide is NOT wind motion
+       and keeps moving at Wind motion Off — so nothing changes for it and
+       the 7b gate that pins exactly that is updated, not weakened.
+
+       COAST SHIPS FALSE and this block leaves it false. The parity gate
+       (COAST 8) is the one that matters tonight: with the switch set the
+       game really boots with, the sea must ask the forge for no sprite,
+       draw no reed and no lily, plan no fish and no dragonfly, raise no
+       glint, lay no wet band, and the tide must read EXACTLY zero so that
+       render()'s own shipped foam is where it has always been. ========= */
+    {
+      const W = window;
+      let cEpoch = null, cSeed = null, cDay0 = null, cWind = null, cPlayer = null, cRM = null;
+      const cBake = { pb: W.pbSprite, fs: W.forgeSprite, cs: W.creatureSprite };
+      const cNow = W.Date.now;
+      let cForge = null, zoomWasC = null, cWeather = null;
+      try {
+        const cHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugPbLifeInfo', 'debugSetDayT', 'debugWorldSeedSet',
+          'debugSetPlayer', 'debugSetCam', 'debugSetForge', 'debugForgeInfo', 'debugSettingsInfo', 'setSetting', 'biomeAt',
+          'pbTuftSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors', 'pbTuftPlan', 'pbTreeKind', 'pbLifeBuild', 'pbLifeFits',
+          'pbAirTide', 'pbAirTideTh', 'pbAirWet', 'pbAirSnapD', 'pbTn', 'windFrame', 'pbSprite', 'forgeSprite', 'creatureSprite',
+          'hash2', 'pbFrameStart', 'featureTypeAt', 'heightAt', 'worldToScreen', 'debugSetZoom', 'debugGroundCache', 'nightAlpha',
+          'debugSetWeather', 'debugWeatherInfo', 'debugWorldInfo', 'groundCacheReset', 'debugPbLifeFind', 'pbGroundProps'];
+        const cMissing = cHooks.filter(k => typeof W[k] !== 'function');
+        if (cMissing.length) {
+          results.push([`Living World S4 Coast: the hooks exist (missing: ${cMissing.join(', ')})`, false]);
+        } else {
+          const WIN = W.debugWorldInfo(), BN = WIN.B, NN = WIN.N;
+          const C_SEED = 123456789, C_EP = 1000000;
+          cSeed = W.debugWorldSeedSet(C_SEED);
+          cEpoch = W.debugSetDayT(null, C_EP);
+          cPlayer = W.debugWorldInfo().player;
+          cForge = W.debugForgeInfo().FORGE_ON;
+          cWind = W.debugSettingsInfo().SETTINGS.wind;
+          cRM = W.debugSettingsInfo().SETTINGS.reduceMotion;
+          /* CLEAR weather, pinned for the whole block as it is for the Forest,
+             the Dark Forest and the Sand. It matters here because `sun` — the
+             day light the glints read — is zeroed by rain and fog outright. */
+          cWeather = W.debugWeatherInfo().force;
+          W.debugSetWeather({ force: 'clear', update: true });
+          const FROZC = cNow.call(W.Date);
+          const cStub = (px) => ({ cv: {}, W: 8, H: 8, ax: 4, ay: 4, px: px || 0.625, colors: 8, pb: true, look: 's4coast' });
+          const framesC = (n, t0) => { for (let i = 0; i < n; i++) { const q = rafQ.slice(); rafQ.length = 0; for (const cb of q) cb(t0 + i * 16.6); } };
+          const srcC = (name) => {
+            const i = gameScript.indexOf('function ' + name + '(');
+            if (i < 0) return '';
+            const bal = (s) => { let d = 0; for (let j = 0; j < s.length; j++) { const c = s[j]; if (c === '{') d++; else if (c === '}') d--; } return d; };
+            const first = gameScript.slice(i, gameScript.indexOf('\n', i));
+            if (first.indexOf('{') >= 0 && bal(first) === 0) return first;
+            return gameScript.slice(i, gameScript.indexOf('\n}', i) + 2);
+          };
+          const isWaterB = (q) => q === BN.SHALLOW || q === BN.WATER || q === BN.DEEP;
+          /* THE SHORELINE CELL. The coast is an EDGE, so the window a gate
+             stands in has to hold both halves of it: enough sea for the
+             glints and the lilies, enough land for the reeds and the foam,
+             and enough Plains or Forest for the parity gate to show the tuft
+             pass alive while it draws not one of this biome's own. The scan
+             is a pure function of the seed. */
+          let ccell = null, cstand = null;
+          for (let r = 0; r < 9000 && !ccell; r++) {
+            const tx = 60 + (r * 71) % (NN - 120), ty = 60 + (r * 131) % (NN - 120);
+            if (W.biomeAt(tx, ty) !== BN.SHALLOW) continue;
+            let wn = 0, pf = 0, shore = 0;
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+              const q = W.biomeAt(tx + dx, ty + dy);
+              if (isWaterB(q)) wn++;
+              if (q === BN.PLAINS || q === BN.FOREST) pf++;
+            }
+            for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++)
+              if (W.biomeAt(tx + dx, ty + dy) === BN.SHALLOW && (W.heightAt(tx + dx, ty + dy - 1) >= 0 || W.heightAt(tx + dx - 1, ty + dy) >= 0)) shore++;
+            if (wn >= 60 && pf >= 20 && shore >= 6) ccell = [tx, ty, wn, pf, shore];
+          }
+          if (ccell) {                              // stand on the land beside the water, so the shore is in view
+            for (let r = 1; r < 10 && !cstand; r++) for (let a = 0; a < 8 && !cstand; a++) {
+              const x = ccell[0] + Math.round(Math.cos(a / 8 * 6.2832) * r), y = ccell[1] + Math.round(Math.sin(a / 8 * 6.2832) * r);
+              if (W.heightAt(x, y) === 0 && !isWaterB(W.biomeAt(x, y))) cstand = [x, y];
+            }
+          }
+
+          /* ---- COAST 1: its scenery keys, and the three things it has NOT
+             The coast is the only forged biome with NO tree AND no ground
+             prop of any kind: PB_PROP_P has five keys and `coast` is not one
+             of them, so pbGroundProps returns on its first line for every
+             sea tile. The README's Coast row asks for "reeds, lily pads,
+             floating weed, wooden pier stubs, shells" and the file has the
+             first two; the other three do not exist and this clause asserts
+             their absence rather than letting a later night quietly invent
+             them. The two kinds it does have are its own — no other biome's
+             pbTuftPlan ever returns 6 or 7 — and they are the only tufts in
+             the game drawn from ANOTHER biome's palette, the Meadow's, which
+             is how a reed reads green in blue water without a new entry. */
+          const grabC = (b, kinds) => {
+            const got = [], real = W.pbSprite;
+            W.pbSprite = function (key, px) { got.push(key + '@' + px.toFixed(5)); return null; };
+            try { for (const kind of kinds) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++) W.pbTuftSprite(kind, v, k, b, 0.625); }
+            finally { W.pbSprite = real; }
+            return got;
+          };
+          const cTuftA = grabC(BN.SHALLOW, [6, 7]);
+          W.pbFrameStart(); W.pbFrameStart();
+          W.debugSetCam((cPlayer ? cPlayer.x : 0) + 61, (cPlayer ? cPlayer.y : 0) - 43);
+          const cTuftB = grabC(BN.SHALLOW, [6, 7]);
+          W.debugSetCam(cPlayer ? cPlayer.x : 0, cPlayer ? cPlayer.y : 0);
+          const pTuftC = grabC(BN.PLAINS, [6, 7]), nTuftC = grabC(BN.SAND, [6, 7]);
+          const cSame = cTuftA.length === cTuftB.length && cTuftA.every((k, i) => k === cTuftB[i]);
+          const cDistinct = new Set(cTuftA).size;
+          /* the LILY PAD does not lean. pbTuftSprite folds kind 7's lean frame to
+             0 before it builds the key, so the five lean frames of a reed are five
+             sprites and the five of a lily pad are one — 15 + 3 = 18 distinct keys
+             for 30 requests. It is the only kind in the file that does this, and it
+             is right: a pad floats flat on the water, it has no blade to bend. */
+          const cLilyKeys = cTuftA.filter(k => /^tuft\|7\|/.test(k)), cReedKeys = cTuftA.filter(k => /^tuft\|6\|/.test(k));
+          const cLilyLean = cLilyKeys.filter(k => !/^tuft\|7\|[0-2]\|0\|/.test(k));
+          const cSharedP = cTuftA.filter(k => pTuftC.indexOf(k) >= 0), cSharedN = cTuftA.filter(k => nTuftC.indexOf(k) >= 0);
+          const cGrammarBad = cTuftA.filter(k => !new RegExp('^tuft\\|[67]\\|[0-2]\\|-?[0-2]\\|' + BN.SHALLOW + '@0\\.62500$').test(k));
+          /* no tree, over pbTreeKind's whole domain, for all three water ids */
+          const cTreeKinds = new Set();
+          for (const b of [BN.SHALLOW, BN.WATER, BN.DEEP])
+            for (let i = 0; i < 700; i++) cTreeKinds.add(W.pbTreeKind({ tx: (i * 7) % NN, ty: (i * 13) % NN, h: (i % 100) / 100 }, b));
+          const cNoTrees = cTreeKinds.size === 1 && cTreeKinds.has(null);
+          /* and no ground prop: the spy is armed over every sea tile of the
+             window and pbGroundProps is asked for each one */
+          let cPropKeys = [];
+          if (ccell) {
+            const real = W.pbSprite;
+            W.pbSprite = function (key, px) { cPropKeys.push(key); return cStub(px); };
+            try {
+              W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: false, coast: true } });
+              for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+                const tx = ccell[0] + dx, ty = ccell[1] + dy, b = W.biomeAt(tx, ty);
+                /* one try per tile: pbGroundProps returns on its first line for a
+                   sea tile and never touches the context, so a throw here means it
+                   got PAST that line — which is the thing this clause forbids, and
+                   it must not also stop the other 224 tiles being asked */
+                if (isWaterB(b) && typeof W.pbGroundProps === 'function')
+                  try { W.pbGroundProps(null, tx, ty, b, 0, 0); } catch (e) { cPropKeys.push('prop|THREW|' + tx + ',' + ty); }
+              }
+            } finally { W.pbSprite = real; }
+          }
+          const cPropsAsked = cPropKeys.filter(k => /^prop\|/.test(k));
+          /* the kinds nothing else asks for, over every biome id the world has */
+          const cKindsElse = [];
+          for (let b = 0; b < 19; b++) {
+            if (b === BN.SHALLOW) continue;
+            for (let i = 0; i < 300; i++) {
+              const pl = W.pbTuftPlan(60 + (i * 7) % 800, 60 + (i * 11) % 800, b);
+              if (pl && pl[0] > 0 && (pl[1] === 6 || pl[1] === 7)) { cKindsElse.push(b); break; }
+            }
+          }
+          results.push([`Living World S4 Coast forge: every coast scenery sprite has a STABLE key, and this biome has NO tree, NO ground prop and only the two plant kinds nothing else in the game asks for — ${cTuftA.length} tuft keys asked for (REEDS kind 6 and LILY PADS kind 7, x 3 variants x 5 lean frames), ${cDistinct} of them distinct, and the gap between those two numbers is the LILY PAD: pbTuftSprite folds kind 7's lean frame to 0 before it makes the key, so a reed's five lean frames are ${new Set(cReedKeys).size} sprites and a lily pad's are ${new Set(cLilyKeys).size} (${cLilyKeys.length} requests, ${cLilyLean.length} of them carrying a lean other than 0) — the only kind in the file that does this, and right, because a pad floats flat and has no blade to bend; byte for byte the same when asked again two frames and a moved camera later (${cSame ? 'identical' : 'DRIFTED'}), all of the kind|variant|lean|biome shape carrying SHALLOW's own biome id ${BN.SHALLOW} (${cGrammarBad.length} odd${cGrammarBad.length ? ': ' + cGrammarBad.slice(0, 3).join(' ') : ''}) and so sharing not one key with the same two kinds asked for the Plains (${cSharedP.length}) or the Sand (${cSharedN.length}); no other biome id on the map is ever PLANNED either kind (${cKindsElse.join(' ') || 'none of the other 18'}); over ${3 * 700} tile hashes spanning pbTreeKind's whole domain for all three water ids it is handed ${JSON.stringify([...cTreeKinds])}, so the README Coast row's "wooden pier stubs" have no tree to be made of; and driving pbGroundProps over every one of the ${ccell ? ccell[2] : '?'} sea tiles of the shoreline window with the coast switch ON asked the forge for ${cPropsAsked.length} ground props, because PB_PROP_P has no \`coast\` key at all — "floating weed, wooden pier stubs, shells" do not exist for this biome and are REPORTED, never invented (shells are the Sand's)`,
+            cTuftA.length === 30 && cDistinct === 18 && cSame && cGrammarBad.length === 0 &&
+            new Set(cReedKeys).size === 15 && new Set(cLilyKeys).size === 3 && cLilyLean.length === 0 &&
+            gameScript.indexOf('  const kk = kind === 7 ? 0 : k;') > 0 &&
+            cSharedP.length === 0 && cSharedN.length === 0 && cNoTrees && cKindsElse.length === 0 &&
+            cPropsAsked.length === 0 &&
+            gameScript.indexOf('const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };') > 0 &&
+            gameScript.indexOf('  const key = pbKeyOfB(b), p = PB_PROP_P[key];') > 0 &&
+            gameScript.indexOf('  if (!p || !PIXEL_BIOMES[key]) return;') > 0 &&
+            gameScript.indexOf('const PB_TUFT_KINDS = ["grass", "tallgrass", "flowers", "fern", "deadgrass", "dunegrass", "reeds", "lily"];') > 0 &&
+            gameScript.indexOf('    const g = b === B.SHALLOW ? pbTuftColors(B.MEADOW) : b === B.SAND ? pbTuftColors(B.PLAINS) : pbTuftColors(b);') > 0]);
+
+          /* ---- COAST 2: three waters off the locked palette --------------
+             pbKeyOfB folds SHALLOW, WATER and DEEP into the one `coast` key,
+             so one switch turns on three ground textures. DEEP and WATER are
+             exactly the art skill's two locked water tones; SHALLOW is the
+             documented "+ shallow-water halo" addition PAL's own comment
+             names. Each texture is its own, each is deterministic, and only
+             the SHALLOW one carries the floor you can see through, which is
+             the README Coast row's "shallow water you can see the floor
+             through" and the reason the shallows are the busiest of the
+             three. No WIND is read anywhere in the branch, so all three
+             stay baked in the ground chunk cache. */
+          const cTex = {}, cCols = {}, cOpaque = {};
+          for (const [k, b] of [['shallow', BN.SHALLOW], ['water', BN.WATER], ['deep', BN.DEEP]]) {
+            const a = W.pbTexGen(b); cTex[k] = a;
+            const set = new Set(); let op = 0;
+            for (let i = 0; i < a.length; i += 4) { set.add(((a[i] << 24) | (a[i + 1] << 16) | (a[i + 2] << 8) | a[i + 3]) >>> 0); if (a[i + 3]) op++; }
+            cCols[k] = set.size; cOpaque[k] = op;
+          }
+          const sameArr = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+          const cDet = sameArr(cTex.shallow, W.pbTexGen(BN.SHALLOW)) && sameArr(cTex.water, W.pbTexGen(BN.WATER)) && sameArr(cTex.deep, W.pbTexGen(BN.DEEP));
+          const cOwn = !sameArr(cTex.shallow, cTex.water) && !sameArr(cTex.water, cTex.deep) && !sameArr(cTex.shallow, cTex.deep) &&
+                       !sameArr(cTex.shallow, W.pbTexGen(BN.SAND)) && !sameArr(cTex.water, W.pbTexGen(BN.PLAINS));
+          const MAXCC = W.debugForgeInfo().FORGE_MAX_COLORS;
+          const waterBranch = (gameScript.match(/\} else if \(b === B\.SHALLOW \|\| b === B\.WATER \|\| b === B\.DEEP\) \{[\s\S]*?\n  \}\n  return buf;/) || [''])[0];
+          const noWindInWater = waterBranch.length > 50 && waterBranch.indexOf('WIND') < 0 && waterBranch.indexOf('performance.now') < 0;
+          const cTc = W.pbTuftColors(BN.MEADOW), cTcS = W.pbTuftColors(BN.SHALLOW);
+          results.push([`Living World S4 Coast forge: ONE switch, THREE ground textures, all three off the locked palette and inside the colour cap — pbKeyOfB folds SHALLOW, WATER and DEEP into the single key \`coast\`, and the three ${Math.sqrt(cTex.shallow.length / 4) | 0}-art-px textures come out at ${cCols.shallow}, ${cCols.water} and ${cCols.deep} colours of the ${MAXCC} allowed, byte-identical when built twice (${cDet ? 'identical' : 'DRIFTED'}) and each its own (${cOwn}); the SHALLOW one is the busiest of the three at ${cOpaque.shallow} of ${cTex.shallow.length / 4} art pixels (${(100 * cOpaque.shallow / (cTex.shallow.length / 4)).toFixed(1)}%) against the WATER's ${cOpaque.water} and the DEEP's ${cOpaque.deep}, and the whole difference is the second loop that only SHALLOW runs — the floor you can see through, which is the README Coast row's own line; DEEP #2c5a72 and WATER #43859e are exactly the art skill's two locked water tones and SHALLOW #6fb0c4 is the "+ shallow-water halo" PAL's own comment names as an addition; and the branch reads no WIND and no wall clock anywhere (${noWindInWater}), so all three stay baked in the ground chunk cache and are never redrawn per frame. The reeds and lilies standing in them are drawn in the MEADOW's tuft palette (${JSON.stringify(cTc)}), not the water's own (${JSON.stringify(cTcS)}), which is how a water plant reads green against blue with no new palette entry`,
+            cDet && cOwn && cCols.shallow > 1 && cCols.shallow <= MAXCC && cCols.water <= MAXCC && cCols.deep <= MAXCC &&
+            cOpaque.shallow > cOpaque.water && cOpaque.water > cOpaque.deep && noWindInWater &&
+            gameScript.indexOf('  [B.DEEP]:       ["#2c5a72", "#2b5870"],') > 0 &&
+            gameScript.indexOf('  [B.WATER]:      ["#43859e", "#42839c"],') > 0 &&
+            gameScript.indexOf('  [B.SHALLOW]:    ["#6fb0c4", "#6daec2"],') > 0 &&
+            gameScript.indexOf('    : (b === B.SHALLOW || b === B.WATER || b === B.DEEP) ? "coast" : null;') > 0 &&
+            gameScript.indexOf('    if (b === B.SHALLOW) for (let y = 0; y < T; y++) for (let x = 0; x < T; x++)   // the floor you can see through') > 0]);
+
+          /* ---- COAST 3: the reeds, and the lily pad that cannot grow -----
+             Measured, not changed, and the measurement turned up a fact about
+             the map that no slice before this one had: pbTuftPlan gives a
+             SHALLOW tile REEDS when any cardinal neighbour stands at or above
+             water level and a LILY PAD only when none does — but biomeAt makes
+             a tile SHALLOW in the first place ONLY where a cardinal neighbour
+             is land (the "shallow-water halo where sea touches land" line), so
+             the condition the lily pad waits for is very nearly the negation of
+             the condition that creates its terrain. The sweep below says how
+             nearly, over every SHALLOW tile in a broad scan of the map rather
+             than one window, because that is the only way to find out whether
+             the pad exists at all. Whatever the number, nothing here moves:
+             kind 7 and its three sprites stay in the file, and the fact is
+             REPORTED for the owner, exactly as slice 6 reported that crows
+             cannot live under the Dark Forest's own canopy. DEEP and WATER get
+             no tuft at all — the plan falls through to its [0, 0] default. */
+          let cShoreTiles = 0, cOpenTiles = 0, cReeds = 0, cLilies = 0, cDeepTufts = 0, cScanned = 0;
+          /* SHALLOW is a one-tile halo, about 1.5% of the map, so the walk runs
+             until it has 2500 of them rather than for a fixed number of probes */
+          for (let r = 0; r < 400000 && cScanned < 2500; r++) {
+            const tx = 40 + (r * 71) % (NN - 80), ty = 40 + (r * 131) % (NN - 80);
+            const b = W.biomeAt(tx, ty);
+            if (b === BN.WATER || b === BN.DEEP) { if (cScanned < 20000) cDeepTufts += W.pbTuftPlan(tx, ty, b)[0]; continue; }
+            if (b !== BN.SHALLOW) continue;
+            cScanned++;
+            const plan = W.pbTuftPlan(tx, ty, b);
+            let land = false;
+            for (let k = 0; k < 4; k++) if (W.heightAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)) >= 0) land = true;
+            if (land) { cShoreTiles++; if (plan[1] === 6) cReeds += plan[0]; }
+            else { cOpenTiles++; if (plan[1] === 7) cLilies += plan[0]; }
+          }
+          const cReedRate = cReeds / Math.max(1, cShoreTiles);
+          results.push([`Living World S4 Coast: the reeds crowd every shore tile there is, and the LILY PAD very nearly cannot grow at all — MEASURED over ${cScanned} SHALLOW tiles scanned across the whole map on this seed, not one window: ${cShoreTiles} of them have land at or above water level on a cardinal side and carry ${cReeds} REEDS, ${cReedRate.toFixed(3)} a tile (the plan gives one above hash 0.5 and a second above 0.8), against ${cOpenTiles} tiles of OPEN shallows (${(100 * cOpenTiles / Math.max(1, cScanned)).toFixed(2)}% of the biome) carrying ${cLilies} LILY PADS. The reason is in biomeAt, not in the plan: a tile only BECOMES shallow where a cardinal neighbour is land (the "shallow-water halo where sea touches land"), which is all but exactly the condition the reed branch tests and the negation of the one the lily waits for — so kind 7, its three sprites and its no-lean key are real, correct and almost unreachable, and the README Coast row's "lily pads" are in the file but hardly ever on the map. Nothing here is changed: the slice measures and REPORTS it, as slice 6 reported that crows cannot live under the Dark Forest canopy. Out past the halo nothing grows at all — every WATER and DEEP tile sampled plans ${cDeepTufts} tufts, because pbTuftPlan has no branch for them`,
+            cScanned >= 2500 && cShoreTiles > 0 && cReeds > 0 && cReedRate > 0.3 && cDeepTufts === 0 &&
+            cOpenTiles < cScanned * 0.02 &&
+            gameScript.indexOf('    if (land) return [h > 0.5 ? 1 + (h > 0.8 ? 1 : 0) : 0, 6];') > 0 &&
+            gameScript.indexOf('    return [h > 0.965 ? 1 : 0, 7];') > 0 &&
+            gameScript.indexOf('    for (let k = 0; k < 4; k++) { const nh = heightAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)); if (nh >= 0) land = true; }') > 0 &&
+            gameScript.indexOf('    if (landNear) b = B.SHALLOW;') > 0]);
+
+          /* ---- COAST 4: the FISH, the DRAGONFLY and the gull's sea ------
+             The coast carries two ambient kinds of its own and borrows half
+             of a third. The FISH is the only one in the module that is a
+             SHADOW rather than a body and the only one that lives at night
+             (pbLifeDayW gives it 0.7 after dark where the crab, the gull and
+             the dragonfly all fall through to 0); the DRAGONFLY is the only
+             kind pinned to SHALLOW alone, because it hunts over water it can
+             see the bottom of; and the GULL has the one two-sided habitat in
+             the file — sand with water inside six tiles, which slice 7 gated,
+             or open water with land inside five, which is this one's. All
+             three are deterministic and none of them can be planned with the
+             coast's switch off. */
+          W.Date.now = () => FROZC;
+          W.pbSprite = function (key, px) { return cStub(px); };
+          W.forgeSprite = function (spec, px) { return cStub(px); };
+          W.creatureSprite = function (key, look, owner, mkSpec, px) { return cStub(px); };
+          W.debugSetForge(true);
+          W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: false, coast: true } });
+          const sigC = (p) => JSON.stringify(p, (k, v) => typeof v === 'number' ? +v.toFixed(6) : (ArrayBuffer.isView(v) ? Array.prototype.slice.call(v).map(z => +z.toFixed(6)) : v));
+          const lifeProbeC = (sp) => {
+            let cell = null;
+            for (let r = 0; r < 8000 && !cell; r++) {
+              const cx = 6 + (r * 17) % 240, cy = 6 + (r * 29) % 240;
+              const pl = W.pbLifeBuild(cx, cy, 1000 + (r % 40), 0, (cx * 1024 + cy) * 8);
+              if (pl && pl.g && pl.g.length && pl.g.some(g => g.sp === sp)) cell = { cx, cy, win: 1000 + (r % 40), key: (cx * 1024 + cy) * 8, plan: pl };
+            }
+            if (!cell) return null;
+            const a = sigC(cell.plan);
+            const same = sigC(W.pbLifeBuild(cell.cx, cell.cy, cell.win, 0, cell.key)) === a;
+            W.debugSetPlayer({ x: (cPlayer ? cPlayer.x : 0) + 900, y: (cPlayer ? cPlayer.y : 0) - 700 });
+            W.debugSetCam((cPlayer ? cPlayer.x : 0) + 900, (cPlayer ? cPlayer.y : 0) - 700);
+            const viewer = sigC(W.pbLifeBuild(cell.cx, cell.cy, cell.win, 0, cell.key)) === a;
+            const win = sigC(W.pbLifeBuild(cell.cx, cell.cy, cell.win + 1, 0, cell.key)) !== a;
+            const biomes = [...new Set(cell.plan.g.filter(g => g.sp === sp).map(g => g.b))];
+            W.debugSetPb({ biomes: { coast: false } });
+            const off = W.pbLifeBuild(cell.cx, cell.cy, cell.win, 0, cell.key);
+            W.debugSetPb({ biomes: { coast: true } });
+            return { cell, same, viewer, win, biomes, off, n: cell.plan.g.filter(g => g.sp === sp).map(g => g.n), groups: cell.plan.g.length };
+          };
+          const fishP = lifeProbeC(4), dragP = lifeProbeC(5);
+          const coastFns = ['pbLifeMakeFish', 'pbLifeMakeDragon', 'pbLifeFishDraw', 'pbLifeDragonGrid', 'pbLifeStepFish', 'pbLifeStepDragon', 'pbLifeWaterOk'];
+          const coastImpure = coastFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y/.test(srcC(n)));
+          /* the three habitats, asked of every biome id the world has and not
+             only of the ones next door */
+          const fishElse = [], dragElse = [], gullElse = [];
+          for (let b = 0; b < 19; b++) {
+            const tx = ccell ? ccell[0] : 100, ty = ccell ? ccell[1] : 100;
+            if (b !== BN.SHALLOW && b !== BN.WATER && W.pbLifeFits(4, tx, ty, b)) fishElse.push(b);
+            if (b !== BN.SHALLOW && W.pbLifeFits(5, tx, ty, b)) dragElse.push(b);
+            if (b !== BN.SAND && b !== BN.SHALLOW && b !== BN.WATER && W.pbLifeFits(3, tx, ty, b)) gullElse.push(b);
+          }
+          /* the fish is the one kind of the night: pbLifeDayW read across the clock */
+          const dayWC = [];
+          for (const d of [0.02, 0.25, 0.45, 0.6, 0.8, 0.95]) {
+            const na = W.nightAlpha(d);
+            dayWC.push(`day ${d} (nightAlpha ${na.toFixed(2)}): fish ${(na > 0.5 ? 0.7 : 1)}, dragonfly ${(d >= 0.5 ? 0 : Math.min(1, d / 0.05 + 0.2, (0.5 - d) / 0.05)).toFixed(2)}`);
+          }
+          results.push([`Living World S4 Coast life: the FISH shadow and the DRAGONFLY are the coast's own, the GULL's second habitat is its sea, and all three are placed deterministically — the fish's plan for cell ${fishP ? fishP.cell.cx + ',' + fishP.cell.cy : '?'} in window ${fishP ? fishP.cell.win : '?'} (${fishP ? fishP.groups : 0} group(s), ${fishP ? JSON.stringify(fishP.n) : '?'} fish) and the dragonfly's for ${dragP ? dragP.cell.cx + ',' + dragP.cell.cy : '?'} in ${dragP ? dragP.cell.win : '?'} (${dragP ? JSON.stringify(dragP.n) : '?'}) are each byte-identical when built again (${fishP && fishP.same} / ${dragP && dragP.same}), unchanged from a viewer 900 tiles away (${fishP && fishP.viewer} / ${dragP && dragP.viewer}), different in the next window (${fishP && fishP.win} / ${dragP && dragP.win}), carry a water biome (${fishP ? JSON.stringify(fishP.biomes) : '?'} / ${dragP ? JSON.stringify(dragP.biomes) : '?'}, SHALLOW is ${BN.SHALLOW} and WATER ${BN.WATER}) and are NOT BUILT AT ALL with the coast's switch off (${fishP && fishP.off === 0 ? 'no plan' : 'STILL PLANNED'} / ${dragP && dragP.off === 0 ? 'no plan' : 'STILL PLANNED'}); the habitats are exactly as narrow as the file says and nothing else on the map qualifies — the fish takes SHALLOW or WATER and no third thing (${fishElse.join(' ') || 'no other biome'}), the dragonfly SHALLOW alone, the one kind in the module pinned to a single terrain id (${dragElse.join(' ') || 'no other biome'}), and the gull sand-with-sea or sea-with-land (${gullElse.join(' ') || 'no other biome'}); the fish is also the only ambient kind in S4 that lives after dark — ${dayWC.join(' | ')} — where the dragonfly is a creature of the day like the crab, the gull and the bee; and not one of the seven makers, grids, steppers and habitat tests reads a random, the wall clock, the camera or the player (${coastImpure.join(' ') || 'none'})`,
+            !!fishP && !!dragP && fishP.same && dragP.same && fishP.viewer && dragP.viewer && fishP.win && dragP.win &&
+            fishP.off === 0 && dragP.off === 0 && fishElse.length === 0 && dragElse.length === 0 && gullElse.length === 0 &&
+            dragP.biomes.length === 1 && dragP.biomes[0] === BN.SHALLOW && coastImpure.length === 0 &&
+            gameScript.indexOf('    case PB_LIFE_FISH: return b === B.SHALLOW || b === B.WATER;') > 0 &&
+            gameScript.indexOf('    case PB_LIFE_DRAGON: return b === B.SHALLOW;') > 0 &&
+            gameScript.indexOf('  if (sp === PB_LIFE_FISH) return na > 0.5 ? 0.7 : 1;') > 0 &&
+            gameScript.indexOf('  return pbOn(B.WATER) && pbLifeIsWater(biomeAt(Math.floor(x - m), Math.floor(y - m))) && pbLifeIsWater(biomeAt(Math.floor(x + m), Math.floor(y - m))) &&') > 0 &&
+            gameScript.indexOf('if (!pbOn(b) || !pbLifeFits(sp, tx, ty, b)) continue;') > 0 &&
+            srcC('pbLifeEnsure').indexOf('if (!pbOn(g.b)) continue;') > 0]);
+
+          /* ---- COAST 5: the sea inside the module's one cap -------------
+             Two kinds of its own and a third that crosses from the beach,
+             measured at the shoreline across the day and at the zoomed-out
+             view. The sea is the one screen in S4 that is never EMPTY: the
+             fish keeps swimming after dark, so where the Meadow's and the
+             Sand's hours fall to nothing at 0.6 and 0.8, this one does not. */
+          let capBadC = 0, probesC = 0, bestC = null, wideC = null, hoursC = [], nightC = [], bestDrag = null;
+          if (cstand) {
+            for (const dt of [0.02, 0.1, 0.25, 0.4, 0.48, 0.6, 0.8]) {
+              cDay0 = cDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), cDay0);
+              W.debugSetPlayer({ x: cstand[0], y: cstand[1] }); W.debugSetCam(cstand[0], cstand[1]);
+              framesC(20, 2e6 + probesC * 1e5);
+              const L = W.debugPbLifeInfo();
+              probesC++;
+              if (L.drawnLastFrame !== Math.min(L.candidates, L.cap)) capBadC++;
+              hoursC.push(`day ${dt}: ${L.candidates} candidates, ${L.bySpecies.fish} fish and ${L.bySpecies.dragonfly} dragonflies drawn`);
+              if (dt >= 0.6) nightC.push(L.bySpecies.dragonfly);
+              if (!bestDrag && L.bySpecies.dragonfly > 0) bestDrag = { dt, n: L.bySpecies.dragonfly };
+              if (!bestC || L.candidates > bestC.cand) bestC = { dt, cand: L.candidates, drawn: L.drawnLastFrame, fish: L.bySpecies.fish, dragon: L.bySpecies.dragonfly };
+            }
+            zoomWasC = W.debugSetZoom(1).zoomTarget === 1 ? 1.6 : null;
+            W.debugSetZoom(1);
+            cDay0 = cDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), cDay0);
+            W.debugSetPlayer({ x: cstand[0], y: cstand[1] }); W.debugSetCam(cstand[0], cstand[1]);
+            framesC(40, 25e5);
+            const L = W.debugPbLifeInfo();
+            wideC = { cand: L.candidates, drawn: L.drawnLastFrame, fish: L.bySpecies.fish, dragon: L.bySpecies.dragonfly, cap: L.cap, view: W.debugSetZoom(1).viewW | 0 };
+            W.debugSetZoom(1.6);
+          }
+          results.push([`Living World S4 Coast life: the shoreline lives inside the module's ONE cap of ${W.debugPbLifeInfo().cap} — over ${probesC} hour probes standing at ${cstand ? cstand[0] + ',' + cstand[1] : '?'}, on the land beside the shoreline window ${ccell ? ccell[0] + ',' + ccell[1] : '?'} (${ccell ? ccell[2] : '?'} of 225 tiles sea, ${ccell ? ccell[4] : '?'} of them shore), the drawn count is always min(candidates, cap) (${capBadC} off); ${hoursC.join(' | ')}; the DRAGONFLY is gone after dusk like every other creature of the day (${nightC.join('/')} at 0.6 and 0.8) while the FISH is not, which is what makes the sea the one S4 screen that is never empty; the busiest hour, day ${bestC ? bestC.dt : '?'}, raised ${bestC ? bestC.cand : 0} candidates and drew ${bestC ? bestC.drawn : 0}, and the first hour with a DRAGONFLY on it is day ${bestDrag ? bestDrag.dt : 'NONE'} (${bestDrag ? bestDrag.n : 0} of them), which is the hour clause 9 below stands at; and zoomed out to 1.0 (${wideC ? wideC.view : '?'} logical px across, 1.6x the ground) it raises ${wideC ? wideC.cand : 0} of the ${wideC ? wideC.cap : 24}, leaving ${wideC ? wideC.cap - Math.min(wideC.cand, wideC.cap) : '?'} places for whatever the sea borders`,
+            !!cstand && probesC >= 7 && capBadC === 0 && !!bestC && bestC.cand > 0 && W.debugPbLifeInfo().cap === 24 &&
+            nightC.length === 2 && nightC.every(c => c === 0) &&
+            !!wideC && wideC.drawn === Math.min(wideC.cand, wideC.cap) && wideC.cand > 0 && !!bestDrag &&
+            gameScript.indexOf('  if (d >= 0.5) return 0;                                                    // the rest are creatures of the day') > 0 &&
+            srcC('pbLifeEnsure').indexOf('if (n > PB_LIFE_CAP) { pbLifeLive.sort(pbLifeCmp); n = PB_LIFE_CAP; }') > 0]);
+
+          /* ---- COAST 6: the shore, and the four coast notes fixed --------
+             The 1a review (2026-11-24) left five findings on the coast. This
+             clause is the other four; note 2 the owner answered the other way
+             and nothing moves for it.
+
+             note 5, and it is the one that removes code: NO FOAM on the
+             south and east shores. On those edges the land stands IN FRONT
+             of the water with its top face HZ above the water line, so a
+             stroke drawn there lands on the grass — the "white L-brackets"
+             Gauntlet S2 R3 took out of render() and the art skill records as
+             a FIXED defect. pbDrawWaterExtras had put them straight back,
+             dormant behind the switch. The owner settled it (answer 3): none.
+             Both strokes, pbAirSeg, both segment batches, both foam palettes
+             and PB_AIR_LV are gone; st.foamSE survives as the counter that
+             proves it stays zero while the rest of the pass works.
+
+             note 1: PB_AIR_TIDE_RUN clamps the swash's RUN-UP to 0.06 of a
+             tile, under the bright line's shipped 0.08 inset, so the line's
+             centre never reaches the shore edge. The retreat is untouched at
+             0.12, which is what keeps the band breathing.
+
+             note 3: pbAirSnapD puts every tide offset on the backing-pixel
+             grid. It snaps the DELTA, not the point, so a zero offset is
+             still exactly zero and the shipped surf has not moved a pixel.
+
+             note 4: the wet-sand band under the north and west foam takes
+             the same offset the line above it takes. Before tonight the line
+             travelled up to 2.4 px up the beach while the band it is meant to
+             be leaving behind stayed pinned to the tile edge. */
+          let cAir = null, cAirOff = null;
+          if (cstand) {
+            W.Date.now = () => FROZC;
+            W.setSetting('wind', 'full');
+            W.setSetting('reduceMotion', false);
+            cDay0 = cDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), cDay0);
+            W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: false, coast: true } });
+            W.debugSetPlayer({ x: cstand[0], y: cstand[1] }); W.debugSetCam(cstand[0], cstand[1]);
+            framesC(60, 3e6);
+            cAir = W.debugPbAirInfo();
+            W.debugSetPb({ biomes: { coast: false } });
+            framesC(30, 32e5);
+            cAirOff = W.debugPbAirInfo();
+            W.debugSetPb({ biomes: { coast: true } });
+          }
+          /* the swash over a WHOLE cycle, at the real tile phases, measured
+             rather than reasoned about: how far up the beach it runs, how far
+             back it goes, and whether the bright line's centre ever reaches
+             the shore edge the 0.08 inset holds it off */
+          let runMax = -9, backMax = 9, crossed = 0, snapBad = 0, phases = 0, zeroBad = 0, SCALE = 1;
+          let perpMin = 9e9, perpAt = null, perpScales = 0, perpProbes = 0;
+          W.debugSetPb({ biomes: { coast: true } });
+          W.setSetting('reduceMotion', false);
+          const tideI = W.debugPbAirInfo().tide;
+          {
+            const o00 = W.worldToScreen(0, 0, 0), o10 = W.worldToScreen(1, 0, 0);
+            const IW2x = o10[0] - o00[0], IH2x = o10[1] - o00[1];
+            for (let i = 0; i < 420; i++) {
+              const tx = 40 + (i * 7) % 900, ty = 70 + (i * 13) % 900;
+              const td = W.pbAirTide(tx, ty, 0);
+              phases++;
+              if (td > runMax) runMax = td;
+              if (td < backMax) backMax = td;
+              if (td >= 0.08) crossed++;                       // the centre at or past the shore edge
+              const dx = W.pbAirSnapD(td * IW2x), dy = W.pbAirSnapD(-td * IH2x);
+              /* whole BACKING pixels, at the view scale the page is really at.
+                 The world clock is frozen for this block, so the phase comes
+                 from the tile: 420 tiles are swept, not 420 timestamps. */
+              SCALE = W.debugGroundCache().VIEW_SCALE || 1;
+              if (Math.abs(dx * SCALE - Math.round(dx * SCALE)) > 1e-9 || Math.abs(dy * SCALE - Math.round(dy * SCALE)) > 1e-9) snapBad++;
+            }
+            /* THE DRAWN LINE, not the tile's raw offset. The fresh-context review
+               of this slice caught the hole this closes: `td <= PB_AIR_TIDE_RUN`
+               says nothing about where the stroke LANDS, because the offset is
+               rounded on each screen axis independently and so leaves the shore
+               edge's normal. At one reachable view scale near 1.1364 the 0.06 the
+               slice first used put the line's centre ON the edge to within 9e-6 px.
+               So this measures the thing itself: the perpendicular distance from
+               the shore edge to the stroke's CENTRE, from the SNAPPED offsets, over
+               every view scale the zoom can take and the whole tide cycle. The edge
+               and the stroke are both parallel to (IW2, IH2), so the perpendicular
+               unit is (IH2, -IW2) / |(IW2, IH2)|, one tile of inward offset is
+               2 * IW2 * IH2 / |(IW2, IH2)| = 19.677 px of it, and the shipped 0.08
+               inset is 1.574 px. The arithmetic says the worst case is
+               1.574 - 0.04 * 19.677 - 0.671 = 0.116 px; the sweep below is what
+               says whether the file agrees. */
+            const LEN = Math.sqrt(IW2x * IW2x + IH2x * IH2x), INSET = 0.08 * 2 * IW2x * IH2x / LEN;
+            const zWas = 1.6;                                // COAST 5 above leaves the zoom here
+            for (let zi = 0; zi <= 60; zi++) {
+              const z = 1 + zi * 0.02;                       // 1.00 .. 2.20, through the 1.1364 the review found
+              const S2 = W.debugSetZoom(z).VIEW_SCALE || 1;
+              perpScales++;
+              for (let i = 0; i < 90; i++) {
+                const tx = 40 + (i * 7) % 900, ty = 70 + (i * 13) % 900;
+                const td = W.pbAirTide(tx, ty, 0);
+                const dx = W.pbAirSnapD(td * IW2x), dy = W.pbAirSnapD(-td * IH2x);
+                /* + toward the water, - onto the bank */
+                const perp = INSET - (dx * IH2x - dy * IW2x) / LEN;
+                perpProbes++;
+                if (perp < perpMin) { perpMin = perp; perpAt = { z: +z.toFixed(4), S: S2, td: +td.toFixed(5) }; }
+              }
+            }
+            W.debugSetZoom(zWas);
+            /* with the switch off the offset is EXACTLY zero, so render()'s
+               shipped foam is where it has always been */
+            W.debugSetPb({ biomes: { coast: false } });
+            for (let i = 0; i < 120; i++) {
+              const tx = 40 + (i * 7) % 900, ty = 70 + (i * 13) % 900;
+              if (W.pbAirTide(tx, ty, 0) !== 0 || W.pbAirSnapD(W.pbAirTide(tx, ty, 0) * IW2x) !== 0) zeroBad++;
+            }
+            W.setSetting('reduceMotion', true);
+            W.debugSetPb({ biomes: { coast: true } });
+            for (let i = 0; i < 120; i++) if (W.pbAirTide(40 + i, 70 + i, 0) !== 0) zeroBad++;
+            W.setSetting('reduceMotion', false);
+          }
+          const airSrc = gameScript.slice(gameScript.indexOf('function pbDrawWaterExtras('), gameScript.indexOf('function pbAirQuad('));
+          const noSeg = gameScript.indexOf('pbAirSeg') < 0 && gameScript.indexOf('PB_AIR_FOAM_A') < 0 && gameScript.indexOf('PB_AIR_LV') < 0;
+          const noStroke = airSrc.indexOf('.stroke()') < 0 && airSrc.indexOf('strokeStyle') < 0;
+          results.push([`Living World S4 Coast, and four of the 1a review's five coast notes fixed in one pass — NOTE 5, no foam on the south and east shores (the art skill's locked rule, the owner's answer 3 of Sun 20 Dec 2026): over 60 real frames standing at ${cstand ? cstand[0] + ',' + cstand[1] : '?'} beside a shoreline of ${ccell ? ccell[4] : '?'} shore tiles with ONLY the coast switch on, the module laid ${cAir ? cAir.foamSE : '?'} south-and-east foam edges while the rest of the pass worked — ${cAir ? cAir.wetBands : '?'} wet-sand bands, ${cAir ? cAir.foamNW : '?'} north-and-west shore edges counted and ${cAir ? cAir.glints : '?'} glints of ${cAir ? cAir.glintCandidates : '?'} candidates — and the whole machinery those two strokes needed is GONE from the file, not merely unused: pbAirSeg, both segment batches, both foam palettes and PB_AIR_LV (${noSeg}), and pbDrawWaterExtras no longer strokes anything at all (${noStroke}); with the switch off the same screen lays ${cAirOff ? cAirOff.wetBands : '?'} bands and ${cAirOff ? cAirOff.glints : '?'} glints, which is what makes the ON figures mean something. NOTE 1, the swash clamped under the foam line's inset: over ${phases} shore tiles at the frozen world clock the tide runs up at most ${runMax.toFixed(5)} of a tile (the clamp PB_AIR_TIDE_RUN ${tideI.run}) and retreats to ${backMax.toFixed(5)} (the full swash ${tideI.swash}), and the bright line's centre reaches the 0.08 shore edge ${crossed} times — before tonight it sat 0.79 px onto the bank for 26.8% of every ${tideI.periodS} s cycle, which is the art skill's FIXED defect "foam on the grass of vertical shores". NOTE 3, the offsets on the backing-pixel grid: ${snapBad} of ${phases} tide offsets are not a whole number of backing pixels — and because snapping each screen axis on its own moves the offset off the edge's normal, the thing actually measured is the DRAWN line: over ${perpProbes} probes at ${perpScales} view scales from 1.00 to 2.20 the stroke's centre never comes closer to the shore edge than ${perpMin.toFixed(4)} px (worst at zoom ${perpAt ? perpAt.z : '?'}, view scale ${perpAt ? perpAt.S : '?'}, swash ${perpAt ? perpAt.td : '?'}), against the 1.574 px the shipped inset gives it, the 0.787 px the clamped swash takes and the 0.671 px the snap can take on top of that — the arithmetic's worst case is 0.116 px and the sweep must not beat it. And the shipped picture is untouched: with the coast switch off, or Reduce motion on, the offset is EXACTLY zero (${zeroBad} of 240 probes non-zero), so render()'s own north and west foam draws where it always has`,
+            !!cAir && cAir.foamSE === 0 && cAir.wetBands > 0 && cAir.foamNW > 0 &&
+            !!cAirOff && cAirOff.wetBands === 0 && cAirOff.glints === 0 &&
+            noSeg && noStroke &&
+            phases === 420 && crossed === 0 && snapBad === 0 && zeroBad === 0 &&
+            runMax > 0 && runMax <= tideI.run + 1e-12 && backMax < -tideI.swash * 0.95 &&
+            tideI.run < 0.08 && tideI.swash > tideI.run &&
+            perpProbes >= 5000 && perpScales >= 60 && perpMin > 0.05 &&
+            gameScript.indexOf('const PB_AIR_TIDE_RUN = 0.04;') > 0 &&
+            /* the clamp, the snap, and the two places the swash is read */
+            gameScript.indexOf('  const sw = PB_AIR_TIDE_A * Math.sin(pbAirTideTh(tx, ty, lag));') > 0 &&
+            gameScript.indexOf('  return sw > PB_AIR_TIDE_RUN ? PB_AIR_TIDE_RUN : sw;             // coast note 1: the run-up stops under the foam line\'s inset; the retreat is free') > 0 &&
+            gameScript.indexOf('function pbAirSnapD(d) { const S = VIEW_SCALE || 1; return Math.round(d * S) / S; }') > 0 &&
+            gameScript.indexOf('          const tdx = pbAirSnapD(td * IW2), tdy = pbAirSnapD(-td * IH2), t2x = pbAirSnapD(td2 * IW2), t2y = pbAirSnapD(-td2 * IH2);') > 0 &&
+            /* NOTE 4: the wet band takes the same offset the line above it takes */
+            gameScript.indexOf('      const tdx = pbAirSnapD(td * IW2), tdy = pbAirSnapD(-td * IH2);') > 0 &&
+            gameScript.indexOf('          const nEnd = (m & 16) ? FOAM_FRONT_T : 1, nx = bx + tdx, ny = by + tdy;') > 0 &&
+            gameScript.indexOf('          const wEnd = (m & 32) ? FOAM_FRONT_T : 1, wx = bx - tdx, wy = by + tdy;') > 0 &&
+            gameScript.indexOf('          pbAirQuad(wl, nx, ny, nx + IW2 * nEnd, ny + IH2 * nEnd, nx + IW2 * nEnd, ny + IH2 * nEnd - hw, nx, ny - hw);') > 0 &&
+            gameScript.indexOf('          pbAirQuad(wl, wx, wy, wx - IW2 * wEnd, wy + IH2 * wEnd, wx - IW2 * wEnd, wy + IH2 * wEnd - hw, wx, wy - hw);') > 0 &&
+            /* and the band it replaced, pinned to the tile edge, is gone */
+            gameScript.indexOf('pbAirQuad(wl, bx, by, bx + IW2 * nEnd, by + IH2 * nEnd') < 0 &&
+            gameScript.indexOf('pbAirQuad(wl, bx, by, bx - IW2 * wEnd, by + IH2 * wEnd') < 0]);
+
+          /* ---- COAST 7: the frame cost of the coast layer ---------------
+             What the switch adds to a shoreline screen: three ground
+             textures through the forge, the reeds and the lilies, the tide's
+             wet band, the glints, and the fish and dragonflies. Like Sand it
+             has no tree to bake, and unlike every other forged biome it has
+             no ground prop either, so the tree AND prop terms are zero BY
+             DESIGN and this clause asserts they are zero rather than
+             positive. The glints are the term nothing else in S4 has. */
+          let onBakedC = 0, offBakedC = 0, onLiveC = 0, offLiveC = 0, onStC = null, offStC = null, onAirC = null;
+          if (cstand) {
+            W.Date.now = () => FROZC;
+            W.setSetting('wind', 'full');
+            cDay0 = cDay0 === null ? W.debugSetDayT(0.45) : (W.debugSetDayT(0.45), cDay0);
+            const costC = (on) => {
+              W.debugSetPb({ biomes: { plains: false, forest: false, darkforest: false, sand: false, coast: on } });
+              W.debugSetPlayer({ x: cstand[0], y: cstand[1] }); W.debugSetCam(cstand[0], cstand[1]);
+              framesC(60, 7e6);
+              const a = drawOps; framesC(40, 8e6); const b = drawOps;
+              return (b - a) / 40;
+            };
+            W.pbSprite = function (key, px) { return cStub(px); };
+            W.forgeSprite = function (spec, px) { return cStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return cStub(px); };
+            W.debugSetForge(true);
+            offBakedC = costC(false); offStC = W.debugPbInfo().stats;
+            onBakedC = costC(true); onStC = W.debugPbInfo().stats; onAirC = W.debugPbAirInfo();
+            W.pbSprite = cBake.pb; W.forgeSprite = cBake.fs; W.creatureSprite = cBake.cs;
+            W.debugSetForge(false);
+            offLiveC = costC(false); onLiveC = costC(true);
+          }
+          const rBakedC = onBakedC / Math.max(1, offBakedC), rLiveC = onLiveC / Math.max(1, offLiveC);
+          const drewTuftsC = onStC ? onStC.tufts : 0, drewTreesC = onStC && offStC ? onStC.trees - offStC.trees : 0,
+                drewPropsC = onStC && offStC ? onStC.props - offStC.props : 0;
+          results.push([`Living World S4 Coast perf: a shoreline screen with the pixel biome ON costs no more than 1.15x the same screen with it OFF — ${onBakedC.toFixed(0)} against ${offBakedC.toFixed(0)} canvas operations a frame once the art is baked (x${rBakedC.toFixed(3)}), and ${onLiveC.toFixed(0)} against ${offLiveC.toFixed(0)} in the worst case with the forge off and every drawable falling back to live drawing (x${rLiveC.toFixed(3)}); measured standing at ${cstand ? cstand[0] + ',' + cstand[1] : '?'} beside the shoreline window ${ccell ? ccell[0] + ',' + ccell[1] : '?'} (${ccell ? ccell[2] : '?'} of 225 tiles sea) at day 0.45 on a frozen world clock, and the ON frame really drew the layer: ${drewTuftsC} reeds and lily pads on the last frame against ${offStC ? offStC.tufts : '?'} with the switch OFF, plus ${onAirC ? onAirC.wetBands : '?'} wet-sand bands and ${onAirC ? onAirC.glints : '?'} glints that the OFF frame cannot draw at all. Forged TREES are ${drewTreesC} and ground PROPS ${drewPropsC} both ways, and both are by design: the coast is the only forged biome with neither, so unlike the other five its ON frame has no tree and no prop term to show. The frame RATE and the 6 ms bake are run6's, in a real browser.`,
+            !!cstand && offBakedC > 500 && offLiveC > 500 && rBakedC <= 1.15 && rLiveC <= 1.15 &&
+            drewTuftsC > 0 && drewTreesC === 0 && drewPropsC === 0 && offStC && offStC.tufts === 0 &&
+            !!onAirC && onAirC.wetBands > 0]);
+
+          /* ---- COAST 8: the shipped build is untouched ------------------
+             The switch set the game really boots with — plains true, forest
+             true, coast false — asked over real frames on a real shoreline:
+             not one coast sprite, not one reed, not one lily, no fish, no
+             dragonfly, no glint, no wet band, and a tide of EXACTLY zero, so
+             render()'s own shipped foam sits where it always has.
+
+             `shipTuftsC > 0` is load-bearing and not decoration, exactly as
+             the Forest's, the Dark Forest's and the Sand's parity clauses
+             record: with the tuft pass dead the whole layer draws nothing and
+             "no coast sprite" would be true for the wrong reason. The pass
+             must be ALIVE and drawing another biome's tufts (the window the
+             cell finder picked holds at least 20 Plains or Forest tiles for
+             exactly this reason) while drawing none of this one's. */
+          let shipKeysC = null, shipCoastKeys = [], shipTuftsC = -1, shipFish = null, shipDragon = null, shipAir = null, shipTide = -1;
+          if (cstand) {
+            W.Date.now = () => FROZC;
+            W.pbSprite = function (key, px) { if (shipKeysC) shipKeysC.push(key); return cStub(px); };
+            W.forgeSprite = function (spec, px) { return cStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return cStub(px); };
+            W.debugSetForge(true);
+            W.setSetting('wind', 'full');
+            cDay0 = cDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), cDay0);
+            W.debugSetPb({ biomes: { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false } });
+            W.debugSetPlayer({ x: cstand[0], y: cstand[1] }); W.debugSetCam(cstand[0], cstand[1]);
+            framesC(60, 7e6);
+            W.groundCacheReset();                 // the bake goes INSIDE the capture window, as the Sand's clause records
+            shipKeysC = [];
+            framesC(20, 9e6);
+            const k = shipKeysC.slice(); shipKeysC = null;
+            shipCoastKeys = k.filter(s => new RegExp('^tuft\\|[67]\\|').test(s) || new RegExp('^tuft\\|[0-7]\\|[0-2]\\|-?[0-2]\\|' + BN.SHALLOW + '$').test(s));
+            shipTuftsC = W.debugPbInfo().stats.tufts;        // another biome's tufts: plains and forest ship ON
+            shipAir = W.debugPbAirInfo();
+            shipTide = W.pbAirTide(ccell ? ccell[0] : 100, ccell ? ccell[1] : 100, 0);
+            /* per SPECIES, not per plan: with plains and forest ON, the very cell
+               the fish or the dragonfly was probed in may still plan a creature of
+               THEIR biomes — a bee, a deer, a crow — and a plan of 0 would then be
+               the wrong test, passing or failing for a reason that has nothing to
+               do with the coast. What must be true is that no group of the coast's
+               own two kinds is built. (Mutation-checked: letting pbLifeBuild ignore
+               pbOn entirely is caught by this form and was NOT caught by the plan
+               being non-zero, which it already was.) */
+            const coastGroups = (pl) => (pl && pl.g ? pl.g.filter(g => g.sp === 4 || g.sp === 5).length : 0);
+            shipFish = fishP ? coastGroups(W.pbLifeBuild(fishP.cell.cx, fishP.cell.cy, fishP.cell.win, 0, fishP.cell.key)) : 0;
+            shipDragon = dragP ? coastGroups(W.pbLifeBuild(dragP.cell.cx, dragP.cell.cy, dragP.cell.win, 0, dragP.cell.key)) : 0;
+          }
+          results.push([`Living World S4 Coast: the build that ships today is untouched by any of this — 20 frames standing at ${cstand ? cstand[0] + ',' + cstand[1] : '?'} beside a real shoreline (${ccell ? ccell[2] : '?'}/225 tiles sea, ${ccell ? ccell[4] : '?'} shore tiles, ${ccell ? ccell[3] : '?'} Plains or Forest) with the real switches (plains true, forest true, coast false) at midday in a full wind asked the forge for ${shipCoastKeys.length} coast sprites, laid ${shipAir ? shipAir.wetBands : '?'} wet-sand bands and ${shipAir ? shipAir.glints : '?'} glints, read a tide of exactly ${shipTide}, and planned ${shipFish} fish and ${shipDragon} dragonfly groups in the two cells that hold one with the switch ON (the ${shipTuftsC} tufts it did draw belong to the biomes whose switches ship ON — not one of them is a reed or a lily or carries SHALLOW's biome id, and the ground cache was dropped before the capture was armed so those tufts really were asked for inside the window this clause watches)`,
+            !!cstand && shipCoastKeys.length === 0 && shipTuftsC > 0 &&
+            !!shipAir && shipAir.wetBands === 0 && shipAir.glints === 0 && shipAir.foamSE === 0 &&
+            shipTide === 0 && shipFish === 0 && shipDragon === 0 &&
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+
+          /* ---- COAST 9: the dragonfly's wing-beat on the WORLD clock ----
+             The LAST copy of the defect slices 4, 5 and 6 each fixed one of:
+             the bee's wings, the deer's bolt, the crow's beat, and now the
+             dragonfly's wings. pbLife_T is milliseconds since THIS page
+             loaded, so two clients watching the same dragonfly at the same
+             world moment drew it on opposite halves of its beat. Everything
+             else in pbLifeStepDragon — the hover, the jitter — was already on
+             the world clock; only the wing was not. With the WORLD clock
+             frozen the wing frame must not move however many real frames go
+             by, which is the same proof the other three carry. */
+          let dragN = 0, dragFlew = 0, dragMoved = 0, dragPaired = 0, dragSay = [], dragBeats = [];
+          if (cstand) {
+            W.pbSprite = function (key, px) { return cStub(px); };
+            W.forgeSprite = function (spec, px) { return cStub(px); };
+            W.creatureSprite = function (key, look, owner, mkSpec, px) { return cStub(px); };
+            W.debugSetForge(true);
+            W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: false, coast: true } });
+            W.setSetting('wind', 'full');
+            /* the hour the cap sweep found a dragonfly at, not the busiest hour:
+               day 0.02 raises the most candidates here and they are all FISH, and a
+               clause about a dragonfly's wing needs a dragonfly on the screen */
+            const dragDt = bestDrag ? bestDrag.dt : 0.4;
+            cDay0 = cDay0 === null ? W.debugSetDayT(dragDt) : (W.debugSetDayT(dragDt), cDay0);
+            W.debugSetPlayer({ x: cstand[0], y: cstand[1] }); W.debugSetCam(cstand[0], cstand[1]);
+            W.Date.now = () => FROZC;                      // ONE world instant for every frame below
+            framesC(30, 4e6);
+            /* stand on the nearest dragonfly so it is at the middle of the
+               screen and cannot be culled by the cap's nearest-first sort */
+            const nearD = W.debugPbLifeFind('dragonfly');
+            if (nearD && nearD.length) { W.debugSetPlayer({ x: nearD[0].x, y: nearD[0].y }); W.debugSetCam(nearD[0].x, nearD[0].y); }
+            /* THE PROBE, the same shape the crow's carries. The world clock is
+               frozen, so pbLife_Ts does not move and neither does a dragonfly's
+               hover, jitter or path; the FRAME timestamp advances normally. Under
+               the world clock the wing frame is therefore CONSTANT. Under the
+               line this slice replaced it was ((pbLife_T / 52) | 0) — the frame
+               timestamp — so over the two seconds sampled below (120 frames,
+               1992 ms) every dragonfly's wing would have stepped about 38 times. */
+            const air = () => W.debugPbLifeInfo().list.filter(e => e.sp === 'dragonfly');
+            let T = 42e5;
+            const step = () => { framesC(1, T); T += 16.6; };
+            for (let i = 0; i < 24; i++) step();
+            let prev = air().map(e => ({ x: e.x, y: e.y, fr: e.fr }));
+            const beats = new Set();
+            let samples = 0;
+            for (let i = 0; i < 120; i++) {
+              step();
+              const now = air().map(e => ({ x: e.x, y: e.y, fr: e.fr }));
+              samples++;
+              if (now.length) dragFlew++;
+              for (const a of now) {
+                beats.add(a.fr);
+                let best = null, bd = 1e9;
+                for (const b2 of prev) { const d = Math.abs(a.x - b2.x) + Math.abs(a.y - b2.y); if (d < bd) { bd = d; best = b2; } }
+                if (best && bd < 1) { dragPaired++; if (best.fr !== a.fr) dragMoved++; }
+              }
+              prev = now;
+            }
+            dragN = air().length; dragBeats = Array.from(beats).sort();
+            dragSay = [`${dragN} dragonflies live at the frozen world instant tS ${W.debugPbInfo().WIND.tS.toFixed(3)}`,
+              `over ${samples} consecutive frames (${(samples * 16.6 / 1000).toFixed(2)} s of FRAME time, about ${(samples * 16.6 / 52) | 0} beats of the clock the old line read) ${dragFlew} frames had one on screen`,
+              `${dragPaired} dragonfly-to-dragonfly position matches across consecutive frames, ${dragMoved} of them with a CHANGED wing frame`,
+              `wing frames seen: ${dragBeats.join(',')} (the sprite has two)`];
+          }
+          const dragSrc = srcC('pbLifeStepDragon');
+          /* the CODE, without the comment that explains the repair — the comment
+             names the old identifier on purpose, so a plain scan would find it */
+          const dragCode = dragSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+          const dragOld = /pbLife_T\b/.test(dragCode);
+          const dragNew = (dragCode.match(/\(\(pbLife_Ts \* 19\.2\) \| 0\) & 1/g) || []).length;
+          const dragHover = dragCode.indexOf('pbLife_Ts * 2.3') > 0 && dragCode.indexOf('pbLife_Ts * 3.1') > 0;
+          results.push([`Living World S4 Coast life (the LAST copy of the clock defect): a dragonfly's WING frame is on the world clock, not on how long this tab has been open — pbLifeStepDragon draws it as ((pbLife_Ts * 19.2) | 0) & 1 (${dragNew} of 1 site), the same shape slice 4 gave the bee's wings, slice 5 the deer's bolt and slice 6 the crow's beat, at the same rate as before (1000 / 52 = 19.2 beats a second, rounded as the bee's 26.3 was), beside the hover and the jitter that were already the world clock's (${dragHover}); pbLife_T appears NOWHERE in the function's code any more (${dragOld ? 'STILL THERE' : 'gone'}), and unlike pbLifeStepCrow there is nothing here that should keep it — a dragonfly has no local scare timeline at all; and with the WORLD clock frozen its wing does not move however long the tab runs — ${dragSay.join(' | ') || 'no dragonfly on screen'}. Slices 4, 5 and 6 each fixed one copy of this and each recorded that this one was the coast slice's: with it closed, every frame of every ambient creature in the module is a pure function of the world clock and the tile hash, which is what the ambient-life pillar asks for`,
+            dragNew === 1 && !dragOld && dragHover &&
+            dragFlew > 20 && dragPaired > 50 && dragMoved === 0 &&
+            gameScript.indexOf('    pbLifeAdd(1, PB_LIFE_DRAGON, pbLife_X + jx, pbLife_Y + jy, -HZ, alt, ((pbLife_Ts * 19.2) | 0) & 1, pbLife_Fc, 0, pbLife_Al, 0);') > 0 &&
+            gameScript.indexOf('((pbLife_T / 52) | 0) & 1') < 0]);
+        }
+      } catch (e) { results.push(['Living World S4 Coast: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        W.Date.now = cNow;
+        W.pbSprite = cBake.pb; W.forgeSprite = cBake.fs; W.creatureSprite = cBake.cs;
+        try { if (cWind !== null) W.setSetting('wind', cWind); } catch (e) { /* settings were already back */ }
+        try { W.debugSetPb({ biomes: { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false } }); } catch (e) { /* the switches were already back */ }
+        try { if (cForge !== null) W.debugSetForge(!!cForge); } catch (e) { /* the forge was already back */ }
+        try { if (cDay0 !== null) W.debugSetDayT(cDay0); } catch (e) { /* the hour was already back */ }
+        try { if (cRM !== null) W.setSetting('reduceMotion', !!cRM); } catch (e) { /* the setting was already back */ }
+        try { if (cEpoch !== null) W.debugSetDayT(null, cEpoch); } catch (e) { /* the world clock was already back */ }
+        try { if (cPlayer) { W.debugSetPlayer({ x: cPlayer.x, y: cPlayer.y, hp: cPlayer.hp }); W.debugSetCam(cPlayer.x, cPlayer.y); } } catch (e) { /* the player was already back */ }
+        try { if (zoomWasC !== null) W.debugSetZoom(zoomWasC); } catch (e) { /* the zoom was already back */ }
+        try { W.debugSetWeather({ force: cWeather, update: true }); } catch (e) { /* the weather was already back */ }
+        try { if (cSeed !== null) W.debugWorldSeedSet(cSeed); } catch (e) { /* the world was already back */ }
       }
     }
 

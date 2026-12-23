@@ -865,6 +865,114 @@ const STUB = `
       avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
   }
 
+  /* ---- 13. Living World S4: the COAST through the REAL forge -------------
+     Slice 8, the same shape as blocks 8 to 12 and measured the same way.
+     run4 proves the coast's keys, its three water textures, its reeds and
+     lilies, its fish and dragonfly, the tide's four repairs and its budgets
+     without a canvas; these are the figures that need a real one: what a
+     coast sprite actually comes out as (the reed and the lily pad, and both
+     of this biome's own ambient creatures, the FISH SHADOW and the
+     DRAGONFLY), and what a shoreline ground chunk costs to bake when ONE
+     switch has to generate THREE ground textures. There is no tree and no
+     ground prop to bake at all: the coast is the only forged biome with
+     neither. The coast's switch is put back to false. */
+  {
+    const r = await p.evaluate(() => {
+      const out = { n: 0, nulls: [], bad: [], ms: [], maxC: 0, minSolid: 1e9, cache: null, gc: null, tex: null, fish: null, dragon: null, trees: null, props: null };
+      const scan = (e) => { const d = e.cv.getContext('2d').getImageData(0, 0, e.W, e.H).data, cols = new Set(); let bad = 0, solid = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] && d[i + 3] !== 255) bad++; if (d[i + 3] === 255) { solid++; cols.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); } } return { bad, solid, cols: cols.size }; };
+      const freeBudget = () => { pbLeft = 1e9; pbMsLeft = 1e9; pbTreeLeft = 1e9; pbTreeMsLeft = 1e9; pbForceLeft = 1e9; pbBackoffUntil = 0; };
+      const take = (name, mk) => { freeBudget(); const t0 = performance.now(); const e = mk(); out.ms.push(performance.now() - t0); out.n++;
+        if (!e) { out.nulls.push(name); return null; }
+        const q = scan(e); out.maxC = Math.max(out.maxC, q.cols); out.minSolid = Math.min(out.minSolid, q.solid);
+        if (q.bad || q.cols > FORGE_MAX_COLORS || q.solid < 4) out.bad.push(`${name}: ${q.bad} partial, ${q.cols} cols, ${q.solid} solid`);
+        return q; };
+      PIXEL_BIOMES.plains = false; PIXEL_BIOMES.forest = false; PIXEL_BIOMES.coast = true;
+      groundCacheReset(); pbTuftLists.clear(); forgeCache.clear(); forgeCachePx = 0;
+      pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+      const px = pbPx();
+      /* its two plant kinds: REEDS (6) on the shore tiles and LILY PADS (7)
+         out in the open shallows, x 3 variants x 5 lean frames each */
+      for (const kind of [6, 7]) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++)
+        take(`tuft ${kind}/${v}/${k}`, () => pbTuftSprite(kind, v, k, B.SHALLOW, px));
+      /* and NO TREE and NO GROUND PROP, for all three of the terrain ids the
+         one `coast` key covers. Recorded as numbers rather than left silent:
+         the README's Coast row asks for "wooden pier stubs" and "floating
+         weed" and the file has neither, which the slice reports. */
+      const tk = new Set();
+      for (const b of [B.SHALLOW, B.WATER, B.DEEP])
+        for (let i = 0; i < 300; i++) tk.add(pbTreeKind({ tx: (i * 7) % N, ty: (i * 13) % N, h: (i % 100) / 100 }, b));
+      out.trees = { kinds: [...tk].map(String), only: tk.size === 1 && tk.has(null) };
+      out.props = { keys: Object.keys(PB_PROP_P), hasCoast: Object.prototype.hasOwnProperty.call(PB_PROP_P, 'coast') };
+      /* BOTH of this biome's creatures. The FISH is the only ambient sprite
+         in the module that is a SHADOW — pbLifeFishDraw lays one flat dark
+         shape, no body, no outline — and the DRAGONFLY is the smallest
+         winged grid in the file. */
+      const fishN0 = out.n;
+      for (let fr = 0; fr < 2; fr++) for (const face of [0, 1]) for (let v = 0; v < 3; v++)   // 2 tail beats x 2 facings x 3 pitches
+        take(`fish ${fr}/${face}/${v}`, () => pbLifeSprite(PB_LIFE_FISH, fr, face, v));
+      out.fish = { n: out.n - fishN0, noPal: !PB_LIFE_PAL.fish,
+                   own: /if \(sp === PB_LIFE_FISH\) return \{ key, box: .*?draw: pbLifeFishDraw\(fr, face, v\) \};/.test(pbLifeMakeDef.toString()) };
+      const dragN0 = out.n;
+      for (let fr = 0; fr < 2; fr++) for (const face of [0, 1])
+        take(`dragonfly ${fr}/${face}`, () => pbLifeSprite(PB_LIFE_DRAGON, fr, face, 0));
+      out.dragon = { n: out.n - dragN0, pal: PB_LIFE_PAL.dragon && PB_LIFE_PAL.dragon.B,
+                     grid: /pbLifeDragonGrid\(fr\)/.test(pbLifeMakeDef.toString()) };
+      out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
+      /* THE SHORELINE GROUND CHUNK BAKE. The coast is an EDGE, so the window
+         has to hold both halves of it — enough sea and enough shore — exactly
+         as run4's own coast block asks. One switch generates THREE textures
+         here (SHALLOW, WATER and DEEP), where every other biome generates
+         one, so the cold chunk carries up to three pbTexGen runs. Reported,
+         never gated (the biome recipe's step 4). */
+      let pc = null;
+      const isSea = (q) => q === B.SHALLOW || q === B.WATER || q === B.DEEP;
+      for (let r2 = 0; r2 < 9000 && !pc; r2++) {
+        const tx = 60 + (r2 * 71) % (N - 120), ty = 60 + (r2 * 131) % (N - 120);
+        if (biomeAt(tx, ty) !== B.SHALLOW) continue;
+        let n = 0, shore = 0;
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+          if (isSea(biomeAt(tx + dx, ty + dy))) n++;
+          if (biomeAt(tx + dx, ty + dy) === B.SHALLOW && (heightAt(tx + dx, ty + dy - 1) >= 0 || heightAt(tx + dx - 1, ty + dy) >= 0)) shore++;
+        }
+        if (n >= 60 && shore >= 6) pc = [tx, ty, n, shore];
+      }
+      out.gc = { chunks: 0, cold: -1, avg: -1, max: -1, tiles: GC_TILES, at: pc };
+      if (pc) {
+        debugSetPlayer({ x: pc[0], y: pc[1] }); debugSetCam(pc[0], pc[1]);
+        groundCacheReset(); camOffset();
+        pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+        const cx0 = Math.floor(pc[0] / GC_TILES), cy0 = Math.floor(pc[1] / GC_TILES);
+        let cv = null; const gms = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          freeBudget();
+          const t0 = performance.now();
+          cv = gcBake(cx0 + dx, cy0 + dy, cv) || cv;
+          gms.push(performance.now() - t0);
+        }
+        const warm = gms.slice(1);
+        out.gc.chunks = gms.length; out.gc.cold = gms[0];
+        out.gc.avg = warm.reduce((a, b) => a + b, 0) / warm.length;
+        out.gc.max = Math.max.apply(null, warm);
+        out.tex = { gen: pbStats.texGen, ms: pbStats.texMs };
+      }
+      PIXEL_BIOMES.coast = false; PIXEL_BIOMES.forest = true; PIXEL_BIOMES.plains = true;   // back to the switches that ship
+      groundCacheReset(); pbTuftLists.clear();
+      return out;
+    });
+    const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
+    const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
+    console.log(`S4 Coast scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; fish ${r.fish && JSON.stringify(r.fish)}; dragonfly ${r.dragon && JSON.stringify(r.dragon)}; trees ${r.trees && JSON.stringify(r.trees)}; props ${r.props && JSON.stringify(r.props)}; ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
+    results.push([`Living World S4 Coast forge (run6): every coast scenery sprite bakes for real — ${r.n} REED and LILY PAD tuft (30) and FISH and DRAGONFLY (16) sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M. It has two forged creatures like the Sand, and the FISH is unlike every other sprite in the module: it is a flat SHADOW drawn straight into the sprite rather than blitted from an ASCII grid, so it is the one ambient kind with no entry in PB_LIFE_PAL at all (${r.fish && r.fish.noPal}, its own branch at the top of pbLifeMakeDef: ${r.fish && r.fish.own}) — ${r.fish ? r.fish.n : 0} of them, 2 tail beats x 2 facings x 3 pitches. The ${r.dragon ? r.dragon.n : 0} DRAGONFLY sprites come off pbLifeDragonGrid (${r.dragon && r.dragon.grid}) in the dragonfly's blue ${r.dragon && r.dragon.pal}. And it is the only forged biome with NO tree AND no ground prop: over ${3 * 300} tile hashes across all three water ids pbTreeKind hands it ${r.trees ? r.trees.kinds.join(',') : '?'} (${r.trees && r.trees.only}), and PB_PROP_P holds ${r.props ? r.props.keys.join(', ') : '?'} with no \`coast\` key at all (${r.props && !r.props.hasCoast})`,
+      r.n >= 46 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
+      !!r.fish && r.fish.n === 12 && r.fish.noPal && r.fish.own &&
+      !!r.dragon && r.dragon.n === 4 && r.dragon.grid && r.dragon.pal === '#3d78d6' &&
+      !!r.trees && r.trees.only && !!r.props && !r.props.hasCoast &&
+      !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+    results.push([`Living World S4 Coast perf (run6): a bake stays inside the 6 ms budget with the coast on — ${r.n} scenery and creature sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles sea, ${r.gc.at ? r.gc.at[3] : '?'} of them shore) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks; the first, cold chunk — which is the only one in S4 that may generate THREE ground textures at once, one for each terrain id the single \`coast\` key covers (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it) — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
+      avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
+  }
+
   if (errs.length) results.push(['S4 run6: no page errors (' + errs.slice(0, 3).join(' | ') + ')', false]);
   await b.close();
   let ok = true;

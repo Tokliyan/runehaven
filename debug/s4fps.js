@@ -57,7 +57,16 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
   /* stand in the middle of a broad field of the biome, the same finder the
      capture tool uses, so the figure and the GIFs are the same ground */
   const spot = await p.evaluate(({ KEY, DAYT }) => {
-    const BN = { plains: B.PLAINS, meadow: B.MEADOW, forest: B.FOREST, darkforest: B.DARKFOREST, sand: B.SAND };
+    /* Slice 8 added `coast`. It is not a biome you can stand in the middle of
+       at all — PIXEL_BIOMES.coast covers SHALLOW, WATER and DEEP, and what the
+       switch changes is the SHORE: three ground textures, the reeds and lilies,
+       the tide's wet band, the glints, the fish and the dragonflies. So the
+       coast's spot is the one debug/s4cap.js already uses for its `coast`
+       captures — a SAND tile with open sea in the surrounding 11x11 — and it is
+       found by the same test, so the frame cost and the GIFs stand on the same
+       ground, which is what this tool's header promises. The five biomes
+       measured before tonight take the branch they always took. */
+    const BN = { plains: B.PLAINS, meadow: B.MEADOW, forest: B.FOREST, darkforest: B.DARKFOREST, sand: B.SAND, coast: B.SAND };
     const want = BN[KEY];
     if (want === undefined) return { err: 'no biome ' + KEY };
     /* Slice 7: the "more than 100 of the surrounding 121 tiles" test below is
@@ -74,8 +83,17 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
     for (let r = 4; r < 900 && !best; r += 3) for (let a = 0; a < 72 && !best; a++) {
       const x = Math.round(SPAWN.x + Math.cos(a / 72 * 6.283) * r), y = Math.round(SPAWN.y + Math.sin(a / 72 * 6.283) * r);
       if (biomeAt(x, y) !== want) continue;
-      let same = 0;
-      for (let oy = -5; oy <= 5; oy++) for (let ox = -5; ox <= 5; ox++) if (biomeAt(x + ox, y + oy) === want) same++;
+      let same = 0, sea = 0;
+      for (let oy = -5; oy <= 5; oy++) for (let ox = -5; ox <= 5; ox++) {
+        const q = biomeAt(x + ox, y + oy);
+        if (q === want) same++;
+        if (q === B.SHALLOW || q === B.WATER) sea++;
+      }
+      if (KEY === 'coast') {                       // s4cap's own coast test, unchanged
+        if (!bestAny || sea > bestAny.sea) bestAny = { x, y, same, sea };
+        if (sea > 25 && same > 30) best = { x, y, same, sea };
+        continue;
+      }
       if (!bestAny || same > bestAny.same) bestAny = { x, y, same };
       if (same > 100) best = { x, y, same };
     }
@@ -85,10 +103,12 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
     for (const m of mobs) if (Math.hypot(m.x - best.x, m.y - best.y) < 16) { m.x += 40; m.y += 40; }
     debugSetDayT(DAYT);
     me.x = best.x + 0.5; me.y = best.y + 0.5; cam.x = me.x; cam.y = me.y;
-    return { at: best, biome: biomeAt(best.x, best.y), same: best.same, dense };
+    return { at: best, biome: biomeAt(best.x, best.y), same: best.same, sea: best.sea, dense };
   }, { KEY, DAYT });
   if (spot.err) { console.log(spot.err); await b.close(); process.exit(1); }
-  console.log(`${KEY} spot ${spot.at.x},${spot.at.y}: ${spot.same} of the surrounding 121 tiles are ${KEY}` + (spot.dense ? '' : ' — the DENSEST window on this seed, since none reaches the usual 100 (this biome is a ribbon)'));
+  console.log(`${KEY} spot ${spot.at.x},${spot.at.y}: ${spot.same} of the surrounding 121 tiles are ${KEY === 'coast' ? 'sand' : KEY}` +
+    (spot.sea === undefined ? '' : ` and ${spot.sea} are open sea`) +
+    (spot.dense ? '' : (KEY === 'coast' ? ' — the wettest window on this seed, by s4cap\'s own coast test' : ' — the DENSEST window on this seed, since none reaches the usual 100 (this biome is a ribbon)')));
 
   for (const z of ZOOMS) {
     await p.evaluate((z) => debugSetZoom(z), z);
