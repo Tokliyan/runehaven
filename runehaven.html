@@ -23269,8 +23269,8 @@ function pbLifeStepDeer(g, u) {
          thing the ambient-life pillar says must never happen. Same rate as
          before (1000 / 95 = 10.5 a second, rounded as the bee's 26.3 was),
          same lockstep inside a group, so the bolt looks exactly as it did.
-         (pbLifeStepDragon still carries the identical bug on pbLife_T / 52;
-         it is the coast slice's, as slice 4 recorded.) */
+         (pbLifeStepDragon carried the identical bug on pbLife_T / 52 until the
+         coast slice, which was the last copy of it.) */
       fr = (((pbLife_Ts * 10.5) | 0) & 1) ? 5 : 3; hop = fr === 5 ? 2.4 : 0;
       const sdx = L.ux - L.uy; if (Math.abs(sdx) > 0.05) fc = sdx > 0 ? 1 : -1;
     } else if (L && L.mv === 2) {                       // walking home
@@ -23306,8 +23306,8 @@ function pbLifeStepCrow(g, u) {
      second, rounded as the bee's 26.3 and the deer's 10.5 were), same
      lockstep inside a flock (the + i stagger is untouched), so the burst
      looks exactly as it did. BOTH flights carried it: the one out and the
-     one home. (pbLifeStepDragon still carries the identical bug on
-     pbLife_T / 52; it is the coast slice's, as slices 4 and 5 recorded.) */
+     one home. (pbLifeStepDragon carried the identical bug on pbLife_T / 52
+     until the coast slice, which was the last copy of it.) */
   for (let i = 0; i < g.n; i++) {
     pbLifeWalkPos(g, i, u);
     const x = pbLife_X, y = pbLife_Y, id = g.id * 4 + i, zs = pbLifeSurfZ(x, y);
@@ -23383,7 +23383,17 @@ function pbLifeStepDragon(g, u) {
     pbLifeWalkPos(g, i, u);
     const alt = 9 + 3 * g.ph[i * 4] + 1.4 * Math.sin(pbLife_Ts * 2.3 + g.ph[i * 4 + 1]) + (pbLife_Move ? 2 : 0);
     const jx = 0.05 * Math.sin(pbLife_Ts * 3.1 + g.ph[i * 4 + 1]), jy = 0.05 * Math.cos(pbLife_Ts * 2.7 + g.ph[i * 4 + 1]);
-    pbLifeAdd(1, PB_LIFE_DRAGON, pbLife_X + jx, pbLife_Y + jy, -HZ, alt, ((pbLife_T / 52) | 0) & 1, pbLife_Fc, 0, pbLife_Al, 0);
+    /* Coast slice: the WING frame is the world clock's, like the hover and the jitter
+       on the two lines above it (pbLife_Ts * 2.3, * 3.1, * 2.7) and like the bee's
+       wings after slice 4, the deer's bolt after slice 5 and the crow's beat after
+       slice 6. pbLife_T is ms since THIS page loaded, so two clients watching the
+       same dragonfly at the same world moment drew its wings on opposite halves of
+       the beat — the one thing the ambient-life pillar says must never happen. This
+       is the LAST copy of that defect: slices 4, 5 and 6 each fixed one and each
+       recorded that this one was the coast slice's. Same rate as before
+       (1000 / 52 = 19.2 beats a second, rounded as the bee's 26.3 was), same
+       lockstep inside a group, so the dragonfly looks exactly as it did. */
+    pbLifeAdd(1, PB_LIFE_DRAGON, pbLife_X + jx, pbLife_Y + jy, -HZ, alt, ((pbLife_Ts * 19.2) | 0) & 1, pbLife_Fc, 0, pbLife_Al, 0);
   }
 }
 function pbLifeStepBee(g, u) {
@@ -23397,8 +23407,8 @@ function pbLifeStepBee(g, u) {
        bee at the same world moment drew its wings in different positions —
        the one thing the ambient-life pillar says must never happen. Same rate
        as before (1000 / 38 = 26.3 flaps a second), same lockstep inside a
-       group, so the bee looks exactly as it did. (pbLifeStepDragon has the
-       identical bug on pbLife_T / 52; it is the coast slice's.) */
+       group, so the bee looks exactly as it did. (pbLifeStepDragon had the
+       identical bug on pbLife_T / 52 until the coast slice.) */
     pbLifeAdd(1, PB_LIFE_BEE, x, y, pbLifeSurfZ(x, y), alt, ((pbLife_Ts * 26.3) | 0) & 1, 1, 0, pbLife_Al, 0);
   }
 }
@@ -23604,7 +23614,8 @@ function debugPbLifeFind(name) {
 const PB_AIR_CH = 16, PB_AIR_CHUNKS_MAX = 140, PB_AIR_BUILDS = 4;       // chunk side, chunks kept, builds a frame
 const PB_AIR_SHIFT = HZ / (2 * IH2);        // a drop of HZ px, in tiles along either world axis: 0.727 (FOAM_FRONT_T = 1 - this)
 const PB_AIR_TIDE_S = 14, PB_AIR_TIDE_A = 0.12, PB_AIR_TIDE_SLOPE = 0.09;   // TUNABLE: tide period (s), swash (tiles), phase per tile along a shore
-const PB_AIR_LV = 8, PB_AIR_SEG_CAP = 96, PB_AIR_POLY_CAP = 96;        // foam alpha levels, per-level batch sizes
+const PB_AIR_TIDE_RUN = 0.06;   // TUNABLE (coast note 1): the most of the swash that may run UP the beach, in tiles. The bright foam line sits 0.08 of a tile out in the water and that inset is SHIPPED art, so it does not move; an unclamped 0.12 swash carried the line's centre 0.79 px onto the bank for 26.8% of every cycle, which is the art skill's fixed defect "foam on the grass of vertical shores". Under 0.08 the centre stops short of the shore edge at every phase. The RETREAT keeps its full 0.12.
+const PB_AIR_POLY_CAP = 96;                                              // wet-sand quads per alpha level (coast note 5 took the south/east foam strokes, and their own batch, out)
 const PB_AIR_GLINT_CAP = 40, PB_AIR_GLINT_S = 0.6;                       // TUNABLE: most glints on screen, life of one (s)
 const PB_AIR_DAPPLE_CAP = 96;                                            // TUNABLE: most light patches on the forest floor
 const PB_AIR_SHAFT_CAP = 6;                                              // TUNABLE: most light shafts on screen
@@ -23619,12 +23630,6 @@ const pbAirSt = { foamSE: 0, foamNW: 0, wet: 0, glints: 0, glintCands: 0, dapple
                   ms: 0, msAcc: 0, msAvg: 0, msMax: 0, frames: 0, builds: 0, petalSpawns: 0, streakSpawns: 0 };
 
 /* ---- palettes: strings built once, so a frame builds none ---- */
-const PB_AIR_FOAM_A = [], PB_AIR_FOAM_B = [];
-for (let k = 0; k < PB_AIR_LV; k++) {                    // the existing foam's own white, at its own 0.72 / 0.30 of the pulse 0.32..0.92
-  const p = 0.32 + 0.6 * k / (PB_AIR_LV - 1);
-  PB_AIR_FOAM_A.push("rgba(238,248,250," + (0.72 * p).toFixed(3) + ")");
-  PB_AIR_FOAM_B.push("rgba(238,248,250," + (0.30 * p).toFixed(3) + ")");
-}
 const PB_AIR_WET = [], PB_AIR_GL_W = [], PB_AIR_GL_C = [], PB_AIR_GL_M = [], PB_AIR_MIST = [];
 for (let k = 1; k <= 4; k++) PB_AIR_WET.push("rgba(84,66,40," + (0.05 * k).toFixed(3) + ")");
 for (let k = 0; k < 8; k++) {
@@ -23636,10 +23641,9 @@ for (let k = 0; k < 8; k++) {
 for (let k = 1; k <= 5; k++) PB_AIR_MIST.push("rgba(168,190,188," + (0.014 * k).toFixed(3) + ")");
 
 /* batches: flat typed arrays per alpha level, reused every frame */
-const pbAirSegA = [], pbAirSegB = [], pbAirPoly = [];
-for (let k = 0; k < PB_AIR_LV; k++) { pbAirSegA.push(new Float32Array(PB_AIR_SEG_CAP * 4)); pbAirSegB.push(new Float32Array(PB_AIR_SEG_CAP * 4)); }
+const pbAirPoly = [];
 for (let k = 0; k < 4; k++) pbAirPoly.push(new Float32Array(PB_AIR_POLY_CAP * 8));
-const pbAirNA = new Int16Array(PB_AIR_LV), pbAirNB = new Int16Array(PB_AIR_LV), pbAirNP = new Int16Array(4);
+const pbAirNP = new Int16Array(4);
 const pbAirGl = new Float32Array(160 * 4);               // glint candidates: sx, sy, level, colour
 const pbAirDap = [];                                     // dapples, bucketed by alpha: x, y, rx
 for (let k = 0; k < 4; k++) pbAirDap.push(new Float32Array(PB_AIR_DAPPLE_CAP * 3));
@@ -23683,6 +23687,15 @@ function pbAirTally(t0) { pbAirSt.msAcc += performance.now() - t0; }
 /* a position snapped to the backing pixel grid, the way the forge sprites are */
 function pbAirSnapX(x) { return Math.round((x + pbAirF.shX) * pbAirF.S) / pbAirF.S - pbAirF.shX; }
 function pbAirSnapY(y) { return Math.round((y + pbAirF.shY) * pbAirF.S) / pbAirF.S - pbAirF.shY; }
+/* coast note 3: a tide OFFSET on the backing-pixel grid. The swash is the one thing
+   in this module that moved a drawing by a raw sub-pixel amount, so the foam line
+   rasterised at a new phase every frame and shimmered along its length. The DELTA is
+   snapped rather than the point, so a zero offset is still exactly zero (the shipped
+   surf, with the coast switch off or Reduce motion on, is byte for byte where it was)
+   and the stroke keeps whatever phase the shipped geometry gives it. VIEW_SCALE is
+   read directly, not pbAirF.S, because render()'s own foam runs before this module's
+   frame record is taken. */
+function pbAirSnapD(d) { const S = VIEW_SCALE || 1; return Math.round(d * S) / S; }
 
 /* ---------------------------------------------------------------------
    THE TIDE. One slow swash for every shore, on the world clock: how far
@@ -23697,7 +23710,8 @@ function pbAirSnapY(y) { return Math.round((y + pbAirF.shY) * pbAirF.S) / pbAirF
 function pbAirTideTh(tx, ty, lag) { return 6.2832 * WIND.tS / PB_AIR_TIDE_S + (tx + ty) * PB_AIR_TIDE_SLOPE - (lag || 0); }
 function pbAirTide(tx, ty, lag) {
   if (SETTINGS.reduceMotion || !PIXEL_BIOMES.coast) return 0;     // the coast's switch also takes the tide off the existing foam
-  return PB_AIR_TIDE_A * Math.sin(pbAirTideTh(tx, ty, lag));
+  const sw = PB_AIR_TIDE_A * Math.sin(pbAirTideTh(tx, ty, lag));
+  return sw > PB_AIR_TIDE_RUN ? PB_AIR_TIDE_RUN : sw;             // coast note 1: the run-up stops under the foam line's inset; the retreat is free
 }
 /* how wet the sand is: 0 while the foam is at its highest, widening as it
    slides back, and drying off over the rest of the cycle before the next swash */
@@ -23763,9 +23777,19 @@ function pbAirHidden(X, Y) {
 }
 
 /* ---------------------------------------------------------------------
-   WATER: foam on the south and east shores, the tide's wet band, and the
-   sun (or the moon) glinting on the surface. Called by render() right
-   after the existing water pass.
+   WATER: the tide's wet-sand band and the sun (or the moon) glinting on
+   the surface. Called by render() right after the existing water pass.
+
+   NO FOAM IS DRAWN HERE. Until the coast slice this function also laid two
+   foam strokes along every SOUTH and EAST shore edge, which the art skill's
+   locked rule forbids: on those edges the land stands IN FRONT of the water,
+   its top face HZ above the water line, so a stroke there lands on the grass
+   and reads as the "white L-brackets" Gauntlet S2 R3 took out. The owner
+   settled it on Sun 20 Dec 2026 (answer 3, coast note 5): none. The strokes
+   and their whole batch are gone; st.foamSE stays in the stats and stays 0,
+   because that is the number the gate reads. The only foam in the game is
+   render()'s own, on the north and west edges, where the land stands behind
+   the water and the line is the waterline the viewer actually sees.
    --------------------------------------------------------------------- */
 function pbDrawWaterExtras(minX, maxX, minY, maxY, t, w, h) {
   const t0 = performance.now(), st = pbAirSt;
@@ -23778,7 +23802,7 @@ function pbDrawWaterExtras(minX, maxX, minY, maxY, t, w, h) {
   ctx.save();
 
   /* ---- shores ---- */
-  pbAirNA.fill(0); pbAirNB.fill(0); pbAirNP.fill(0);
+  pbAirNP.fill(0);
   for (let cy = c0y; cy <= c1y; cy++) for (let cx = c0x; cx <= c1x; cx++) {
     const C = pbAirChunk(cx, cy);
     if (!C) continue;
@@ -23787,57 +23811,50 @@ function pbDrawWaterExtras(minX, maxX, minY, maxY, t, w, h) {
       const tx = L[i], ty = L[i + 1], m = L[i + 2];
       const sx = ox + (tx - ty) * IW2, sy = oy + (tx + ty + 1) * IH2;
       if (sx < -80 || sx > w + 80 || sy < -60 || sy > h + 90) continue;
-      /* the existing foam's own pulse (one brightness per run of FOAM_RUN tiles), in 8 steps */
-      const pulse = still ? 0.62 : 0.62 + Math.sin(t / 700 + Math.floor((tx + ty) / FOAM_RUN) * 1.7) * 0.3;
-      let lv = Math.round((pulse - 0.32) / 0.6 * (PB_AIR_LV - 1));
-      lv = lv < 0 ? 0 : lv > PB_AIR_LV - 1 ? PB_AIR_LV - 1 : lv;
       const th = pbAirTideTh(tx, ty, 0);
-      const td = still ? 0 : PB_AIR_TIDE_A * Math.sin(th), td2 = still ? 0 : PB_AIR_TIDE_A * Math.sin(th - 0.6);
+      /* the swash, clamped by pbAirTide (coast note 1) and snapped to the backing
+         pixel grid (coast note 3): the same offset render()'s own north and west
+         foam lines take, so the band and the line it sits under move together */
+      const td = pbAirTide(tx, ty, 0);
+      const tdx = pbAirSnapD(td * IW2), tdy = pbAirSnapD(-td * IH2);
       const wet = still ? 0 : pbAirWet(th);
       let wl = wet < 0.05 ? -1 : Math.min(3, Math.floor(wet * 4));
-      if (m & 4) {                   // land to the SOUTH: its back edge A -> B, seen from across the water
+      if ((m & 4) && wl >= 0) {      // land to the SOUTH: the wet foot of its back edge, seen from across the water
         const ax = ox + (tx - ty - 1) * IW2, ay = oy + (tx + ty + 1) * IH2;
-        const s0 = (m & 64) ? 0 : PB_AIR_SHIFT;
-        let ob = 0.07 - td, ob2 = 0.25 - td2;
-        pbAirSeg(pbAirSegA, pbAirNA, lv, ax + IW2 * (s0 + ob), ay + IH2 * (s0 - ob), ax + IW2 * (1 + ob), ay + IH2 * (1 - ob));
-        pbAirSeg(pbAirSegB, pbAirNB, lv, ax + IW2 * (s0 + ob2), ay + IH2 * (s0 - ob2), ax + IW2 * (1 + ob2), ay + IH2 * (1 - ob2));
-        st.foamSE++;
-        if (wl >= 0) {               // wet sand along the beach's edge, behind the foam that has gone back
-          const dw = 0.15 * wet;
-          pbAirQuad(wl, ax + IW2 * s0, ay + IH2 * s0, ax + IW2, ay + IH2, ax + IW2 - IW2 * dw, ay + IH2 + IH2 * dw, ax + IW2 * s0 - IW2 * dw, ay + IH2 * s0 + IH2 * dw);
-          st.wet++;
-        }
+        const s0 = (m & 64) ? 0 : PB_AIR_SHIFT, dw = 0.15 * wet;
+        pbAirQuad(wl, ax + IW2 * s0, ay + IH2 * s0, ax + IW2, ay + IH2, ax + IW2 - IW2 * dw, ay + IH2 + IH2 * dw, ax + IW2 * s0 - IW2 * dw, ay + IH2 * s0 + IH2 * dw);
+        st.wet++;
       }
-      if (m & 8) {                   // land to the EAST
+      if ((m & 8) && wl >= 0) {      // land to the EAST
         const px = ox + (tx + 1 - ty) * IW2, py = oy + (tx + 1 + ty) * IH2;
-        const s0 = (m & 128) ? 0 : PB_AIR_SHIFT;
-        let ob = 0.07 - td, ob2 = 0.25 - td2;
-        pbAirSeg(pbAirSegA, pbAirNA, lv, px - IW2 * (s0 + ob), py + IH2 * (s0 - ob), px - IW2 * (1 + ob), py + IH2 * (1 - ob));
-        pbAirSeg(pbAirSegB, pbAirNB, lv, px - IW2 * (s0 + ob2), py + IH2 * (s0 - ob2), px - IW2 * (1 + ob2), py + IH2 * (1 - ob2));
-        st.foamSE++;
-        if (wl >= 0) {
-          const dw = 0.15 * wet;
-          pbAirQuad(wl, px - IW2 * s0, py + IH2 * s0, px - IW2, py + IH2, px - IW2 + IW2 * dw, py + IH2 + IH2 * dw, px - IW2 * s0 + IW2 * dw, py + IH2 * s0 + IH2 * dw);
-          st.wet++;
-        }
+        const s0 = (m & 128) ? 0 : PB_AIR_SHIFT, dw = 0.15 * wet;
+        pbAirQuad(wl, px - IW2 * s0, py + IH2 * s0, px - IW2, py + IH2, px - IW2 + IW2 * dw, py + IH2 + IH2 * dw, px - IW2 * s0 + IW2 * dw, py + IH2 * s0 + IH2 * dw);
+        st.wet++;
       }
       if (wl >= 0 && (m & 3)) {      // the existing north and west foam: the wet foot of the bank above it
+        /* coast note 4: the band takes the SWASH, as the bright line above it always
+           did. Before the coast slice the line travelled up to 2.4 px up the beach
+           while the wet sand it is meant to be leaving behind stayed pinned to the
+           tile edge; a north stroke's offset is world (0, -td) and a west stroke's is
+           world (-td, 0), which on screen are the same y with the x mirrored. */
         const bx = ox + (tx - ty) * IW2, by = oy + (tx + ty) * IH2 + HZ, hw = 4.5 * wet;
         if (m & 1) {
-          const nEnd = (m & 16) ? FOAM_FRONT_T : 1;
-          pbAirQuad(wl, bx, by, bx + IW2 * nEnd, by + IH2 * nEnd, bx + IW2 * nEnd, by + IH2 * nEnd - hw, bx, by - hw);
+          const nEnd = (m & 16) ? FOAM_FRONT_T : 1, nx = bx + tdx, ny = by + tdy;
+          pbAirQuad(wl, nx, ny, nx + IW2 * nEnd, ny + IH2 * nEnd, nx + IW2 * nEnd, ny + IH2 * nEnd - hw, nx, ny - hw);
           st.wet++;
         }
         if (m & 2) {
-          const wEnd = (m & 32) ? FOAM_FRONT_T : 1;
-          pbAirQuad(wl, bx, by, bx - IW2 * wEnd, by + IH2 * wEnd, bx - IW2 * wEnd, by + IH2 * wEnd - hw, bx, by - hw);
+          const wEnd = (m & 32) ? FOAM_FRONT_T : 1, wx = bx - tdx, wy = by + tdy;
+          pbAirQuad(wl, wx, wy, wx - IW2 * wEnd, wy + IH2 * wEnd, wx - IW2 * wEnd, wy + IH2 * wEnd - hw, wx, wy - hw);
           st.wet++;
         }
       }
       if (m & 3) st.foamNW += ((m & 1) ? 1 : 0) + ((m & 2) ? 1 : 0);
     }
   }
-  /* wet sand first, foam over it */
+  /* the wet sand. Nothing is laid over it here: the south and east shores carry no
+     foam at all (the art skill's locked rule, owner answer 3) and the north and west
+     foam is render()'s own, drawn in the ground pass above. */
   for (let k = 0; k < 4; k++) {
     const n = pbAirNP[k];
     if (!n) continue;
@@ -23848,21 +23865,6 @@ function pbDrawWaterExtras(minX, maxX, minY, maxY, t, w, h) {
       ctx.moveTo(a[j], a[j + 1]); ctx.lineTo(a[j + 2], a[j + 3]); ctx.lineTo(a[j + 4], a[j + 5]); ctx.lineTo(a[j + 6], a[j + 7]); ctx.closePath();
     }
     ctx.fill();
-  }
-  if (st.foamSE) {
-    for (let pass = 0; pass < 2; pass++) {       // the fainter outer line first, then the bright one, as the existing foam does
-      const N2 = pass ? pbAirNA : pbAirNB, buf = pass ? pbAirSegA : pbAirSegB, sty = pass ? PB_AIR_FOAM_A : PB_AIR_FOAM_B;
-      ctx.lineWidth = pass ? 2.4 : 1.6;
-      for (let k = 0; k < PB_AIR_LV; k++) {
-        const n = N2[k];
-        if (!n) continue;
-        const a = buf[k];
-        ctx.strokeStyle = sty[k];
-        ctx.beginPath();
-        for (let j = 0; j < n * 4; j += 4) { ctx.moveTo(a[j], a[j + 1]); ctx.lineTo(a[j + 2], a[j + 3]); }
-        ctx.stroke();
-      }
-    }
   }
 
   /* ---- glints: the sun (or moon) on the surface ---- */
@@ -23911,13 +23913,6 @@ function pbDrawWaterExtras(minX, maxX, minY, maxY, t, w, h) {
   }
   ctx.restore();
   pbAirTally(t0);
-}
-function pbAirSeg(buf, cnt, lv, x0, y0, x1, y1) {
-  const n = cnt[lv];
-  if (n >= PB_AIR_SEG_CAP) return;
-  const a = buf[lv], o = n * 4;
-  a[o] = x0; a[o + 1] = y0; a[o + 2] = x1; a[o + 3] = y1;
-  cnt[lv] = n + 1;
 }
 function pbAirQuad(lv, x0, y0, x1, y1, x2, y2, x3, y3) {
   const n = pbAirNP[lv];
@@ -24328,7 +24323,7 @@ function debugPbAirInfo() {
        on the ground and not only corrected on its first step. */
     streakZ: pbAirCount("sandstreak") ? particles.filter(p => p.kind === "sandstreak").map(p => ({ zo: p.zo, dz: +(p.z - groundZ(p.x, p.y)).toFixed(6) })) : [],
     caps: { glints: PB_AIR_GLINT_CAP, dapples: PB_AIR_DAPPLE_CAP, shafts: PB_AIR_SHAFT_CAP, mist: PB_AIR_MIST_CAP, glow: PB_AIR_GLOW_CAP, petals: PB_AIR_PETAL_CAP, sandStreaks: PB_AIR_STREAK_CAP },
-    tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, now: pbAirTide(0, 0, 0) },
+    tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, run: PB_AIR_TIDE_RUN, slope: PB_AIR_TIDE_SLOPE, now: pbAirTide(0, 0, 0) },
     ms: { last: +st.ms.toFixed(3), avg: +st.msAvg.toFixed(3), max: +st.msMax.toFixed(3) },
     frame: { dayT: pbAirF.dayT, sun: pbAirF.sun, low: pbAirF.low, moon: pbAirF.moon, still: pbAirF.still },
     chunks: pbAirChunks.size, chunkBuilds: st.builds, frames: st.frames,
@@ -25410,7 +25405,7 @@ function render(t) {
              pbAirTide is 0 and every offset is 0, so the surf is exactly
              where it was before Session 4. */
           const td = pbAirTide(tx, ty, 0), td2 = pbAirTide(tx, ty, 0.6);
-          const tdx = td * IW2, tdy = -td * IH2, t2x = td2 * IW2, t2y = -td2 * IH2;
+          const tdx = pbAirSnapD(td * IW2), tdy = pbAirSnapD(-td * IH2), t2x = pbAirSnapD(td2 * IW2), t2y = pbAirSnapD(-td2 * IH2);
           if (landN) {   // land to the north edge
             const [ax, ay] = worldToScreen(tx, ty + 0.08, zw);
             const [bx2, by2] = worldToScreen(tx + nEnd, ty + 0.08, zw);
