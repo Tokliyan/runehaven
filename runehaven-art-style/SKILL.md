@@ -53,6 +53,119 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2026-12-25 (Living World S4 — SAND and DARK FOREST follow-ups, round 2, daily slice 7c) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.sand` and `PIXEL_BIOMES.darkforest` both ship **false** and
+nothing here is in `main`. This is not a biome either — it is the owner's
+seven answers of Mon 21 Dec 2026 to the seven decisions `docs/nightly/7b.md`
+raised, turned into code. Before/after GIFs are `docs/nightly/sand7c-day.gif`,
+`sand7c-full.gif`, `darkforest7c-mist.gif` and a fourth diagnostic one,
+`darkforest7c-mist-proof.gif`; BEFORE in all four is the branch head this
+slice started from, not main. The full report is `docs/nightly/7c.md`.
+
+**Seven answers, and every number in them is the owner's but one.** The
+exception is named below.
+
+- **The blowing-sand bar scales with the wind.** 7b's flat 0.33 moved the
+  DESKTOP as well as the phone: at Wind motion Full the sweep went from 182
+  streaks on 13 of 24 instants to 325 on 24 of 24 — not more sand at once, the
+  cap of 14 held, but sand blowing all the time. `pbAirStreakBar()` is **0.42
+  at Full, 0.33 at Low, linear in `WIND.amp` between**. Measured
+  deterministically over the real gust field, 24 fixed instants and 81 tiles:
+  **452 of 1944 tile-instants** can raise sand at Full against **1258** under
+  7b's flat bar — 35.9% of its reach. The real spawner agrees: Full 227 on 17
+  of 24, Low 10 on 1 of 24, Off none.
+- **A sand streak over the SEA comes down onto it.** The datum is
+  `pbLifeSurfZ`, not `groundZ` — the same number on every tile at or above
+  ground level, `-HZ` over water, so one call closes the sea half of 7.md R2
+  and the land half does not move by a bit.
+- **And it EASES onto a new datum** instead of stepping. `PB_AIR_STREAK_ZTAU`
+  0.15 s, the owner's number, plus a hard per-frame ceiling
+  `PB_AIR_STREAK_ZSTEP` **1.6 px — the one number this slice chose** — because
+  an 0.15 s ease alone cannot promise the owner's 2 px bound at the main
+  loop's own `dt` clamp of 0.05 s, where 16 px eased is 5.33 px in a frame.
+  Largest frame-to-frame z move: **1.600 px at 60, 30 and 20 fps alike**,
+  against 7b's whole 16 px. **What it costs, and it is the old defect in slow
+  motion:** 7b's assignment was never wrong in POSITION, only discontinuous;
+  the ease is continuous and wrong in position for the whole settling window,
+  so a streak crossing onto a tile one step up is briefly drawn INSIDE the
+  slope again. A 16 px step takes **0.400 s** to come within 1 px at 60 fps
+  and a streak crosses a tile every 0.17-0.27 s, so over broken ground it never
+  quite arrives.
+- **The Dark Forest's mist freezes WHERE IT IS at Wind motion Off**, at each
+  cell's own phase, not at the shared `CYC * 0.5` pin 7b used. Toggling Full to
+  Off at one instant changes **nothing**: same 21 puffs, same 9.4362 of drawn
+  alpha, all 84 ellipses in the same places, 0.00% against the owner's 5% bar.
+  It then stays still across a whole world-day. **Reduce motion keeps 7b's pin
+  by instruction** — it is an accessibility setting, not a look setting.
+  **The drift is frozen as a VECTOR**: freezing its length alone left every
+  bank swinging round its own birthplace as the live wind veered (up to 1.25
+  rad off its base), which a gate caught and reading did not. Slice 7b could
+  not have had this bug: its pin makes `dr` exactly zero.
+- **A correction to 7b's "1.6x foggier".** Measured on what is DRAWN rather
+  than on `env`, Reduce motion is **1.09x the alpha per puff and fewer puffs**,
+  not 1.6x: the lowest-env cells never reach the screen, since `env < 0.06`
+  drops the bank and `lv < 1` drops the puff.
+- **The ripple set is unchanged**, as asked: four crest orientations, 7.1554
+  art px pitch.
+- **The ripple direction carries no `cos` or `sin`.** `PB_SAND_RIP_B` holds
+  the eight h-values where the old argmax changed its answer; `pbSandRipple`
+  compares one hash against them. **It costs no look change at all** — checked
+  against the real argmax at 40,000 evenly spaced h, and by the fresh-context
+  review at 2,000,000 random h, at +/-3 ulps either side of every boundary and
+  on 20,000 real seeds: zero disagreements. Every seed keeps the vector it had,
+  and the cross-engine divergence class is gone. `i & 7` wraps the top bucket,
+  which is load-bearing: `hash2` divides by 2^32 - 1, so h can be exactly 1.0.
+- **The gull gets its lift back.** `2.8 * Math.sin(Math.PI * cyc / 1.4)`, the
+  owner's formula. Peak **2.8000 px** against 7b's taper's 0.700, **0.0000 px
+  at both ends** of the 1.4 s burst, peak at **cyc 0.700** — the middle — so
+  the bird rises through the first half of its flap and settles through the
+  second instead of descending through the whole back half. Largest
+  frame-to-frame step over a whole 8.5 s cycle: **0.1945 px** against the
+  owner's 0.5. **One limit:** that bar is frame-rate conditional, because the
+  half-sine's peak rate is 8.983 px/s and the gull reads the unclamped wall
+  clock — it breaks below about **18 fps**, where the streak's 2 px bar was
+  deliberately made unconditional.
+- **Cost.** Real frames per second, interleaved on/off: Sand **x0.935 at zoom
+  1.0 and x0.985 at the 1.6x default**, Dark Forest **x1.059 and x1.050**,
+  limit 1.15. Nothing here adds a draw; blowing sand at Full costs LESS than
+  last night, because the bar went back up. Cold chunks, reported not gated:
+  Sand 7.70 ms (texture 4.90), Dark Forest 7.30 (5.30); warm 1.58 and 1.40.
+- **Gates.** run4 2243 -> **2248 PASS / 1 FAIL**, run6 35 -> 34 PASS / 1 FAIL
+  under load and **35 PASS / 0 FAIL** on a clean re-run, run3 and run5 clean.
+  Six new clauses, five UPDATED and none relaxed (7b-1, 7b-2, 7b-5, 7b-6 and
+  SAND 6 all pin lines this round moves; each asserts the new truth and keeps
+  its own measurement). **run4's one red is NOT this slice's and was proved so
+  rather than assumed**: a baseline run of the branch head this slice started
+  from failed the same single clause and nothing else, 2242 PASS / 1 FAIL.
+  **13 mutations run, 13 caught**, 11 by a MEASUREMENT; the one pin-only is
+  explained in the report. One clause was strengthened because the mutation
+  pass walked through it: 7c-1 wrote the two bars into its own arithmetic and
+  then asserted the answer — the same shape slice 7b caught in its ripple
+  clause — and reads them off the code now.
+- Do not reintroduce: a blowing-sand bar that does not scale with `WIND.amp`
+  (one bar for every setting moves the desktop when you aim at the phone); a
+  streak datum that reads 0 over water; a z correction that steps rather than
+  eases, or an ease with no per-frame ceiling (the two bounds are not the same
+  requirement); a mist freeze that pins every cell at one shared phase, or one
+  that freezes the drift's length while leaving its direction live; a Reduce
+  motion branch that looks like the Wind-Off branch — they are an accessibility
+  setting and a look setting and the owner has said they may differ; a ripple
+  direction picked by an argmax over `Math.cos`/`Math.sin`, or a bucket index
+  without the `i & 7` wrap; a gull flap term that is non-zero at either end of
+  its burst.
+
+(Correction to the entry below, from slice 7c on Mon 21/Thu 24 Dec 2026. In
+the SLICE 7b entry: the blowing-sand bar is **no longer a flat 0.33** — it
+scales with `WIND.amp`, 0.42 at Full and 0.33 at Low, so "the desktop moved
+too" is **fixed**; the streak that ignores the ground is now fixed **over
+water as well as land**, and the 16 px pop it introduced is **gone**, traded
+for a lag; the gull's peak lift is **2.8 px again**, not 0.700, and it no
+longer descends through the back half of its flap; "about 1.6x more mist,
+perfectly uniform" at Wind motion Off is **no longer true** — Off freezes each
+cell at its own phase now, and the measured gap was never 1.6x on what is
+drawn; and `pbSandRipple`'s `cos`/`sin` argmax is **gone**, with every seed
+keeping the vector it had. Everything else in that entry stands.)
+
 ### 2026-12-24 (Living World S4 — COAST AND WATER, daily slice 8) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.coast` ships **false** and nothing here is in `main`: the sea in
 the game today is exactly main's. The sixth and last forged biome of S4, and
