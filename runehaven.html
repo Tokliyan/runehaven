@@ -23659,9 +23659,18 @@ const pbAirCells = new Map();
 /* Living World S4 slice 7c step 4: the mist's own clock and drift as they
    stood on the last frame the wind was moving them. Wind motion Off reads
    these instead of the live ones, so every bank freezes where it IS rather
-   than jumping to a shared phase. Both start at zero, so a session that
-   begins at Off shows a still, phase-staggered mist that has never drifted. */
-const pbAirMistFrz = { t: 0, spd: 0 };
+   than jumping to a shared phase. All four start at zero, so a session that
+   begins at Off shows a still, phase-staggered mist that has never drifted.
+   The DIRECTION is here as well as the speed, and it has to be: the drift is
+   applied as WIND.dx/dy * dr, and windFrame veers the live direction by up to
+   1.25 rad off its base on its own 240 s and 71 s beats. With only the clock
+   and the speed frozen, dr stays put and the vector it is laid along keeps
+   turning, so every bank swings round its own birthplace at Off — which the
+   run4 clause caught on two frames a world-day apart and is the one thing in
+   this slice that was wrong before a gate said so. Slice 7b never saw it
+   because pinning every cell at CYC * 0.5 makes dr exactly zero, and a zero
+   vector cannot point anywhere. */
+const pbAirMistFrz = { t: 0, spd: 0, dx: 0, dy: 0 };
 let pbAirBuilds = 0;
 const pbAirF = { no: -1, tS: 0, dayT: 0, na: 0, dusk: 0, sun: 0, low: 0, moon: 0, still: false, S: 1, shX: 0, shY: 0 };
 const pbAirSt = { foamSE: 0, foamNW: 0, wet: 0, glints: 0, glintCands: 0, dapples: 0, shafts: 0, mist: 0, mistA: 0, glow: 0, lights: 0,
@@ -24189,7 +24198,8 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
     const frzRM = still, frzW = !still && !WIND.amp, frz = frzRM || frzW;
     const spdLive = 0.05 + 0.09 * WIND.s * WIND.amp;               // tiles a second, downwind
     const spd = frzW ? pbAirMistFrz.spd : frz ? 0 : spdLive;
-    if (!frz) { pbAirMistFrz.t = tS; pbAirMistFrz.spd = spdLive; }  // the last moving frame, for Off to fall back on
+    const mwx = frzW ? pbAirMistFrz.dx : WIND.dx, mwy = frzW ? pbAirMistFrz.dy : WIND.dy;   // the drift is a VECTOR: Off freezes where it points too
+    if (!frz) { pbAirMistFrz.t = tS; pbAirMistFrz.spd = spdLive; pbAirMistFrz.dx = WIND.dx; pbAirMistFrz.dy = WIND.dy; }  // the last moving frame, for Off to fall back on
     const mx = me ? me.x : -999, my = me ? me.y : -999;
     let n = 0;
     for (let cy = c0y; cy <= c1y && n < PB_AIR_MIST_CAP - 2; cy++) for (let cx = c0x; cx <= c1x && n < PB_AIR_MIST_CAP - 2; cx++) {
@@ -24210,7 +24220,7 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
       if (env < 0.06) continue;
       const bx = cx * CELL + hash2(cx, cy, 3811 + k * 7) * CELL, by = cy * CELL + hash2(cx, cy, 3813 + k * 7) * CELL;
       const dr = (u - 0.5) * CYC * spd;
-      const X0 = bx + WIND.dx * dr, Y0 = by + WIND.dy * dr;
+      const X0 = bx + mwx * dr, Y0 = by + mwy * dr;
       /* how much of the bank is over Dark Forest: it thins to nothing at the forest's edge instead of crossing it */
       let over = 0;
       for (let q = 0; q < 5; q++) {
@@ -24416,7 +24426,8 @@ function debugPbAirInfo() {
        on the ground and not only corrected on its first step. */
     streakZ: pbAirCount("sandstreak") ? particles.filter(p => p.kind === "sandstreak").map(p => ({ zo: p.zo, dz: +(p.z - pbLifeSurfZ(p.x, p.y)).toFixed(6), water: heightAt(Math.floor(p.x), Math.floor(p.y)) < 0 ? 1 : 0 })) : [],
     streakBar: pbAirStreakBar(), PB_AIR_STREAK_BAR: { low: PB_AIR_STREAK_BAR.low, full: PB_AIR_STREAK_BAR.full },
-    PB_AIR_STREAK_ZTAU, PB_AIR_STREAK_ZSTEP, mistFrz: { t: pbAirMistFrz.t, spd: pbAirMistFrz.spd },
+    PB_AIR_STREAK_ZTAU, PB_AIR_STREAK_ZSTEP,
+    mistFrz: { t: pbAirMistFrz.t, spd: pbAirMistFrz.spd, dx: pbAirMistFrz.dx, dy: pbAirMistFrz.dy },
     caps: { glints: PB_AIR_GLINT_CAP, dapples: PB_AIR_DAPPLE_CAP, shafts: PB_AIR_SHAFT_CAP, mist: PB_AIR_MIST_CAP, glow: PB_AIR_GLOW_CAP, petals: PB_AIR_PETAL_CAP, sandStreaks: PB_AIR_STREAK_CAP },
     tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, run: PB_AIR_TIDE_RUN, slope: PB_AIR_TIDE_SLOPE, now: pbAirTide(0, 0, 0) },
     ms: { last: +st.ms.toFixed(3), avg: +st.msAvg.toFixed(3), max: +st.msMax.toFixed(3) },

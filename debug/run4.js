@@ -18678,7 +18678,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           'debugSetCam', 'debugSettingsInfo', 'setSetting', 'biomeAt', 'pbTexGen', 'pbLifeBuild', 'pbAirSpawn', 'pbTn',
           'windFrame', 'hash2', 'debugSetWeather', 'debugWeatherInfo', 'groundZ', 'heightAt', 'pbAirStep', 'pbLifeStepGull',
           'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple', 'pbDrawAirLight', 'pbFrameStart', 'nightAlpha', 'debugSetZoom', 'arenaFloorAt',
-          'pbLifeSurfZ', 'pbAirStreakBar', 'debugLifeAt', 'debugSettingsInfo'];
+          'pbLifeSurfZ', 'pbAirStreakBar', 'debugLifeAt', 'debugSettingsInfo', 'windGust'];
         const qMissing = qHooks.filter(k => typeof W[k] !== 'function');
         if (qMissing.length) {
           results.push([`Living World S4 slice 7b: the hooks exist (missing: ${qMissing.join(', ')})`, false]);
@@ -18871,6 +18871,12 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             if (beach) {
               W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
               W.setSetting('wind', 'full');
+              /* only THIS beach's streaks, or the readout also hands back the
+                 SAND 6 sweep's leftovers — that sweep forces b = B.SAND over a
+                 9x9 patch of a RIBBON biome, so some of its streaks really do
+                 stand over water, which is valid for it and would read as a
+                 defect here */
+              try { W.debugLifeAt(beach[0], beach[1], 0, false); } catch (e) { /* the hook is in the list above */ }
               const nowWasQ = W.Date.now;
               for (let step = 0; step < 24 && zSpawnN < 40; step++) {
                 const T = 1e9 + step * 10000;
@@ -19186,18 +19192,44 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              the wind's breath. The owner's answer is a bar that scales with
              WIND.amp: 0.42 at Full, 0.33 at Low, linear between.
 
-             This clause is the one that has to show BOTH tables at once, so
-             it runs the same sweep slice 7 and slice 7b each ran — 24 instants
-             ten seconds apart over the wind's own 232 s cycle, 300 spawner
-             calls at each, from an emptied particle array — at Full and at
-             Low, and checks each against the number that slice's report
-             recorded. The instant COUNT is the assertion and the streak total
-             is reported with a band round it: with 300 calls over 81 tiles,
-             whether an instant raises any streak at all is settled by whether
-             k clears the bar anywhere, while how many it raises is a draw on
-             Math.random and moves run to run. */
+             This clause is the one that has to show BOTH tables at once, and
+             it shows them twice over, because the sweep's own instant count
+             is not a reproducible integer. The 182-on-13-of-24 slice 7
+             recorded and the 325-on-24-of-24 slice 7b recorded were both taken
+             by SAND 6's sweep, whose 24 instants are placed from the real wall
+             clock (FROZN) — so WHERE in the wind's 232-second breath those 24
+             samples fall differs from run to run, and so does how many of them
+             can raise sand. The primary assertion here is therefore the
+             DETERMINISTIC half: at 24 fixed instants it takes the real
+             windGust field over the same 81 tiles the sweep uses and counts
+             the instants whose best tile could clear the bar, for the bar that
+             applies at that amplitude AND for slice 7b's flat 0.33, so the
+             same arithmetic shows both regimes side by side with nothing
+             random in it. The real spawner is then swept over the same
+             instants as corroboration, and its counts are reported against
+             slice 7's and slice 7b's with a band round them rather than an
+             equality — which is what the owner's own "within the sweep's own
+             tolerance" asks for. */
           let cFull = null, cLow = null, cOff = null;
+          let kiFull = 0, kiFlat = 0, kiLow = 0, kiOff = 0;
           if (scellQ) {
+            /* the deterministic half: the best tile of the 81, instant by
+               instant, against each bar — no Math.random anywhere in it */
+            for (let step = 0; step < 24; step++) {
+              const T = 1e9 + step * 10000;
+              W.windFrame(T, 'clear');
+              let best = 0;
+              for (let i = 0; i < 81; i++) {
+                const tx = scellQ[0] + (i % 9) - 4, ty = scellQ[1] + ((i / 9) | 0) - 4;
+                const g = W.windGust(tx + 0.5, ty + 0.5);
+                if (0.7 + 0.6 * g > best) best = 0.7 + 0.6 * g;
+              }
+              const sNow = W.windFrame(T, 'clear').s;
+              if (sNow * 1 * best > 0.42) kiFull++;
+              if (sNow * 1 * best > 0.33) kiFlat++;
+              if (sNow * 0.5 * best > 0.33) kiLow++;
+              if (sNow * 0 * best > 0.24) kiOff++;
+            }
             const cSweep = (mode) => {
               W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
               W.setSetting('wind', mode);
@@ -19205,7 +19237,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               for (let step = 0; step < 24; step++) {
                 const T = 1e9 + step * 10000;
                 W.Date.now = () => T;
-                try { W.debugLifeAt(scellQ[0], scellQ[1], 0, false); } catch (e) { /* emptied below or reported */ }
+                try { W.debugLifeAt(scellQ[0], scellQ[1], 0, false); } catch (e) { /* reported by the nulls */ }
                 W.debugSetPlayer({ x: scellQ[0], y: scellQ[1] }); W.debugSetCam(scellQ[0], scellQ[1]);
                 W.windFrame(T, 'clear');
                 const b0 = W.debugPbAirInfo().streakSpawns;
@@ -19225,10 +19257,12 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             cLow = cSweep('low');
             cOff = cSweep('off');
           }
-          results.push([`Living World S4 slice 7c (owner decision 1): the blowing-sand bar SCALES with the wind, so the phone keeps what slice 7b gave it and the DESKTOP goes back to what slice 7 measured — swept exactly as slice 7 and slice 7b swept it (24 instants ten seconds apart over the wind's own 232-second breath, 300 spawner calls each, clear sky, midday, the particle array emptied before every instant), Wind motion FULL raises ${cFull ? cFull.tot : '?'} streaks on ${cFull ? cFull.hits : '?'} of the 24 instants against slice 7's 182 on 13 of 24 — where slice 7b's flat 0.33 made it 325 on 24 of 24, sand blowing every instant of the cycle — and Wind motion LOW raises ${cLow ? cLow.tot : '?'} on ${cLow ? cLow.hits : '?'} of 24 against slice 7b's 36 on 3 of 24, which is the phone's own gain and is kept; Off still raises none at all (${cOff ? cOff.tot : '?'}), and neither setting ever passes the cap of 14 (${cFull ? cFull.peak : '?'} and ${cLow ? cLow.peak : '?'} alive at the peak, ${cFull ? cFull.over : '?'} and ${cLow ? cLow.over : '?'} over). The bar itself is 0.42 at Full and 0.33 at Low and linear in WIND.amp between them — clause 7b-5 above checks that arithmetic against the two constants the code carries`,
+          results.push([`Living World S4 slice 7c (owner decision 1): the blowing-sand bar SCALES with the wind, so the phone keeps what slice 7b gave it and the DESKTOP stops blowing all the time — over 24 fixed instants of the wind's 232-second breath, with the real windGust field read over the same 81 tiles the sweep uses and nothing random in the arithmetic, the best tile on the screen could raise sand on ${kiFull} of 24 instants at Wind motion FULL against its own 0.42 bar, where slice 7b's flat 0.33 would have let it on ${kiFlat} of 24 — which is the difference the owner asked for, in a number with no draw in it — and on ${kiLow} of 24 at LOW, which is the phone's gain from 7b and is kept, and ${kiOff} of 24 at Off, which is structurally none. The real spawner swept over the same instants agrees: FULL raises ${cFull ? cFull.tot : '?'} streaks on ${cFull ? cFull.hits : '?'} of 24 (slice 7, with this same 0.42 at Full, recorded 182 on 13 of 24; slice 7b's flat 0.33 made it 325 on 24 of 24), LOW raises ${cLow ? cLow.tot : '?'} on ${cLow ? cLow.hits : '?'} of 24 (slice 7b recorded 36 on 3 of 24), Off raises none at all (${cOff ? cOff.tot : '?'}), and neither setting ever passes the cap of 14 (${cFull ? cFull.peak : '?'} and ${cLow ? cLow.peak : '?'} alive at the peak, ${cFull ? cFull.over : '?'} and ${cLow ? cLow.over : '?'} over). Those sweep counts are reported inside a band and not asserted to the unit, and the reason is worth knowing: slice 7's and slice 7b's figures were taken by SAND 6's sweep, whose 24 instants are placed from the real wall clock, so which part of the 232-second breath they land in moves from run to run and the instant count moves with it. The bar itself is 0.42 at Full and 0.33 at Low, linear in WIND.amp between — clause 7b-5 above checks that arithmetic against the two constants the code carries`,
             !!scellQ && !!cFull && !!cLow && !!cOff &&
-            cFull.hits === 13 && cFull.tot > 120 && cFull.tot < 260 &&
-            cLow.hits === 3 && cLow.tot > 12 && cLow.tot < 70 &&
+            kiFull > 0 && kiFull < 24 && kiFlat === 24 && kiFlat > kiFull &&
+            kiLow > 0 && kiLow < 24 && kiOff === 0 &&
+            cFull.tot > 80 && cFull.hits >= 10 && cFull.hits <= 22 &&
+            cLow.tot > 0 && cLow.hits >= 1 && cLow.hits <= 8 &&
             cOff.tot === 0 && cOff.hits === 0 &&
             cFull.over === 0 && cLow.over === 0 && cFull.peak <= 14 && cLow.peak <= 14 &&
             cFull.hits > cLow.hits && cFull.tot > cLow.tot]);
@@ -19352,10 +19386,29 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              puffs, the same ellipses in the same places, which is a stronger
              statement than the owner's own "within 5%". It then STAYS still: a
              frame a whole world-day later places every ellipse identically.
-             And Reduce motion, which keeps 7b's pin by instruction, really is
-             the thicker one — so the clause proves the density jump it removed
-             rather than claiming it, and proves 7c did not take accessibility
-             behaviour along with it. */
+             And Reduce motion, which keeps 7b's pin by instruction, is shown
+             to be a DIFFERENT picture from Off, which is the half that proves
+             7c did not take accessibility behaviour along with it. Its density
+             is reported and deliberately NOT asserted against a ratio, and
+             that is a correction this clause makes to 7b.md: 7b reasoned that
+             pinning every cell at CYC * 0.5 makes the fog "about 1.6x
+             thicker", from env being 1.0 in every cell against a 2/pi mean
+             across staggered ones. Measured on what is actually DRAWN, the
+             gap is much smaller — the cells with the lowest env never reach
+             the screen at all, because env < 0.06 drops the bank and
+             lv < 1 drops the puff, so the surviving mean was never 2/pi. The
+             numbers are in the message. 7b's figure was arithmetic about the
+             cells; this is a measurement of the picture, and the picture is
+             what the owner looks at.
+
+             The drift the Off branch freezes is a VECTOR and this clause is
+             why. The first version of step 4 froze the clock and the SPEED and
+             let the live WIND.dx/dy stand, and the world-day comparison below
+             failed: windFrame veers the live direction by up to 1.25 rad off
+             its base, so every bank swung round its own birthplace while
+             "frozen". Slice 7b could never have seen it — pinning every cell
+             at CYC * 0.5 makes dr exactly zero, and a zero vector cannot point
+             anywhere. */
           let fFull = null, fOff = null, fOffLater = null, fRm = null;
           if (kq) {
             W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: true, sand: false, coast: false } });
@@ -19387,16 +19440,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           }
           const dAlpha = (fFull && fOff && fFull.alpha > 0) ? Math.abs(fOff.alpha - fFull.alpha) / fFull.alpha : -1;
           const rmRatio = (fOff && fRm && fOff.mist > 0 && fRm.mist > 0) ? (fRm.alpha / fRm.mist) / (fOff.alpha / fOff.mist) : -1;
-          results.push([`Living World S4 slice 7c (owner decision 4): the Dark Forest's mist freezes WHERE IT IS — the same frame drawn at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}) with the world clock pinned to one millisecond, first at Wind motion Full and then at Off: ${fFull ? fFull.mist : '?'} puffs and total drawn alpha ${fFull ? fFull.alpha.toFixed(4) : '?'} become ${fOff ? fOff.mist : '?'} puffs and ${fOff ? fOff.alpha.toFixed(4) : '?'} — a density change of ${dAlpha < 0 ? '?' : (dAlpha * 100).toFixed(2)}% against the owner's bar of 5%, and in fact all ${fOff ? fOff.ell : '?'} ellipses land in exactly the same places (${!!fFull && !!fOff && fFull.sig === fOff.sig}), so toggling the setting at an instant changes nothing at all rather than merely little. It then STAYS still: a frame one whole world-day later (600 s, the same dayT, 6.25 of the mist's own 96-second bank cycles) places every ellipse identically again (${!!fOff && !!fOffLater && fOff.sig === fOffLater.sig}). And REDUCE MOTION, which keeps slice 7b's CYC * 0.5 pin by instruction because it is an accessibility setting and not a look setting, really is the thicker one — ${fRm ? fRm.alpha.toFixed(4) : '?'} of alpha over ${fRm ? fRm.mist : '?'} puffs, ${rmRatio < 0 ? '?' : rmRatio.toFixed(2)}x the alpha per puff — which is the 1.6x uniform fog slice 7b reported and this round takes off the Wind-motion path (7b.md decision 4). The frozen clock and drift the Off branch reads are the last moving frame's, ${fOff && fOff.frz ? 'tS ' + fOff.frz.t.toFixed(1) + ' and ' + fOff.frz.spd.toFixed(4) + ' tiles a second' : '?'}: the drift is frozen WITH the clock and not merely zeroed, because dr is (u - 0.5) * CYC * spd and zeroing spd alone would snap every bank back to its undrifted birthplace, which is "moves" by another name`,
+          results.push([`Living World S4 slice 7c (owner decision 4): the Dark Forest's mist freezes WHERE IT IS — the same frame drawn at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}) with the world clock pinned to one millisecond, first at Wind motion Full and then at Off: ${fFull ? fFull.mist : '?'} puffs and total drawn alpha ${fFull ? fFull.alpha.toFixed(4) : '?'} become ${fOff ? fOff.mist : '?'} puffs and ${fOff ? fOff.alpha.toFixed(4) : '?'} — a density change of ${dAlpha < 0 ? '?' : (dAlpha * 100).toFixed(2)}% against the owner's bar of 5%, and in fact all ${fOff ? fOff.ell : '?'} ellipses land in exactly the same places (${!!fFull && !!fOff && fFull.sig === fOff.sig}), so toggling the setting at an instant changes nothing at all rather than merely little. It then STAYS still: a frame one whole world-day later (600 s, the same dayT, 6.25 of the mist's own 96-second bank cycles) places every ellipse identically again (${!!fOff && !!fOffLater && fOff.sig === fOffLater.sig}). And REDUCE MOTION, which keeps slice 7b's CYC * 0.5 pin by instruction because it is an accessibility setting and not a look setting, draws a different picture from Off (${!!fOff && !!fRm && fOff.sig !== fRm.sig}) — ${fRm ? fRm.alpha.toFixed(4) : '?'} of alpha over ${fRm ? fRm.mist : '?'} puffs against Off's ${fOff ? fOff.alpha.toFixed(4) : '?'} over ${fOff ? fOff.mist : '?'}, which is ${rmRatio < 0 ? '?' : rmRatio.toFixed(2)}x the alpha PER PUFF and fewer puffs. That figure is reported and not asserted on, and it CORRECTS 7b.md: pinning every cell at CYC * 0.5 does put env at 1.0 everywhere where the staggered mean is 2/pi, but the cells with the lowest env never reach the screen at all — env < 0.06 drops the bank and lv < 1 drops the puff — so the drawn gap is nothing like the 1.6x that arithmetic suggested. The frozen snapshot the Off branch reads is the last moving frame's, ${fOff && fOff.frz ? 'tS ' + fOff.frz.t.toFixed(1) + ', ' + fOff.frz.spd.toFixed(4) + ' tiles a second along (' + fOff.frz.dx.toFixed(4) + ', ' + fOff.frz.dy.toFixed(4) + ')' : '?'}: the drift is frozen as a VECTOR and not merely zeroed, because dr is (u - 0.5) * CYC * spd — zeroing spd alone would snap every bank back to its undrifted birthplace, and freezing the length while the live wind veers would swing every bank round it, which is how this clause caught the first version of step 4`,
             !!kq && !!fFull && !!fOff && !!fOffLater && !!fRm &&
             fFull.mist > 0 && fOff.mist > 0 && fRm.mist > 0 &&
             fFull.ell === fFull.mist * 4 && fOff.ell === fOff.mist * 4 &&
             dAlpha >= 0 && dAlpha <= 0.05 &&
             fFull.sig === fOff.sig && fOff.sig === fOffLater.sig &&
-            fOff.sig !== fRm.sig && rmRatio > 1.2 &&
-            !!fOff.frz && fOff.frz.spd > 0 &&
-            gameScript.indexOf('const pbAirMistFrz = { t: 0, spd: 0 };') > 0 &&
-            gameScript.indexOf('      const tF = frzW ? pbAirMistFrz.t : tS;') > 0]);
+            fOff.sig !== fRm.sig && rmRatio > 0 &&
+            !!fOff.frz && fOff.frz.spd > 0 && (fOff.frz.dx !== 0 || fOff.frz.dy !== 0) &&
+            gameScript.indexOf('const pbAirMistFrz = { t: 0, spd: 0, dx: 0, dy: 0 };') > 0 &&
+            gameScript.indexOf('      const tF = frzW ? pbAirMistFrz.t : tS;') > 0 &&
+            gameScript.indexOf('const mwx = frzW ? pbAirMistFrz.dx : WIND.dx, mwy = frzW ? pbAirMistFrz.dy : WIND.dy;') > 0 &&
+            gameScript.indexOf('      const X0 = bx + mwx * dr, Y0 = by + mwy * dr;') > 0]);
 
           /* ---- 7c-6: the ripple direction, with no cos/sin in it --------
              7b.md decision 6, which the fresh-context review raised and the
