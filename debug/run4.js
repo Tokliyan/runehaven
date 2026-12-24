@@ -19215,11 +19215,23 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              blowing over more of the screen for more of the cycle, and the
              tile-instant count is that quantity.
 
+             The bars this arithmetic compares against are READ OFF THE CODE
+             through pbAirStreakBar at each setting, never written in here. A
+             mutation that flattened the bar back to 0.33 for every setting
+             walked straight past the first version of this clause, which
+             quoted 0.42 and 0.33 into its own comparisons and then asserted
+             the answer — the same shape slice 7b caught in its ripple clause
+             and recorded. Only the FLAT 0.33 is a literal, and only because it
+             is a historical reference: it is the bar slice 7b shipped, which
+             no longer exists in the code to be read.
+
              The real spawner is then swept over the same instants as
              corroboration, and its counts are reported against slice 7's and
              slice 7b's with a band round them rather than an equality — which
              is what the owner's own "within the sweep's own tolerance" asks
              for. */
+          const barF7c = barAt('full'), barL7c = barAt('low');      // off the code, not quoted
+          const BAR7B = 0.33;                                        // slice 7b's flat bar: a historical number, not in the code any more
           let cFull = null, cLow = null, cOff = null;
           let kiFull = 0, kiFlat = 0, kiLow = 0, kiOff = 0;
           let kpFull = 0, kpFlat = 0, kpLow = 0;
@@ -19235,14 +19247,14 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                 const tx = scellQ[0] + (i % 9) - 4, ty = scellQ[1] + ((i / 9) | 0) - 4;
                 const kt = 0.7 + 0.6 * W.windGust(tx + 0.5, ty + 0.5);
                 if (kt > best) best = kt;
-                if (sNow * 1 * kt > 0.42) kpFull++;      // tile-instants: how much of the screen, over how much of the cycle
-                if (sNow * 1 * kt > 0.33) kpFlat++;
-                if (sNow * 0.5 * kt > 0.33) kpLow++;
+                if (sNow * 1 * kt > barF7c) kpFull++;    // tile-instants: how much of the screen, over how much of the cycle
+                if (sNow * 1 * kt > BAR7B) kpFlat++;
+                if (sNow * 0.5 * kt > barL7c) kpLow++;
               }
-              if (sNow * 1 * best > 0.42) kiFull++;
-              if (sNow * 1 * best > 0.33) kiFlat++;
-              if (sNow * 0.5 * best > 0.33) kiLow++;
-              if (sNow * 0 * best > 0.24) kiOff++;
+              if (sNow * 1 * best > barF7c) kiFull++;
+              if (sNow * 1 * best > BAR7B) kiFlat++;
+              if (sNow * 0.5 * best > barL7c) kiLow++;
+              if (sNow * 0 * best > barF7c) kiOff++;
             }
             const cSweep = (mode) => {
               W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
@@ -19271,7 +19283,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             cLow = cSweep('low');
             cOff = cSweep('off');
           }
-          results.push([`Living World S4 slice 7c (owner decision 1): the blowing-sand bar SCALES with the wind, so the phone keeps what slice 7b gave it and the DESKTOP stops blowing all the time — over 24 fixed instants of the wind's 232-second breath, with the real windGust field read over the same 81 tiles the sweep uses and nothing random in the arithmetic, ${kpFull} of the 1944 tile-instants can raise sand at Wind motion FULL against its own 0.42 bar, where slice 7b's flat 0.33 would have let ${kpFlat} of them — ${kpFlat ? (100 * kpFull / kpFlat).toFixed(1) : '?'}% of 7b's reach, in a number with no draw anywhere in it, and that is what the owner's complaint was about: not more sand at once, the cap of 14 held either way, but how much of the screen over how much of the cycle can raise any. At LOW the same arithmetic gives ${kpLow} tile-instants, the phone's gain from 7b and kept. Counting whole INSTANTS instead barely separates the two — ${kiFull} of 24 at Full against ${kiFlat} of 24 under the flat bar, and ${kiLow} of 24 at Low, ${kiOff} at Off — and it is reported here precisely because it is the weaker instrument: one strong gust somewhere on screen clears either bar, so the instant count asks a question both regimes answer yes to. The real spawner swept over the same instants agrees: FULL raises ${cFull ? cFull.tot : '?'} streaks on ${cFull ? cFull.hits : '?'} of 24 (slice 7, with this same 0.42 at Full, recorded 182 on 13 of 24; slice 7b's flat 0.33 made it 325 on 24 of 24), LOW raises ${cLow ? cLow.tot : '?'} on ${cLow ? cLow.hits : '?'} of 24 (slice 7b recorded 36 on 3 of 24), Off raises none at all (${cOff ? cOff.tot : '?'}), and neither setting ever passes the cap of 14 (${cFull ? cFull.peak : '?'} and ${cLow ? cLow.peak : '?'} alive at the peak, ${cFull ? cFull.over : '?'} and ${cLow ? cLow.over : '?'} over). Those sweep counts are reported inside a band and not asserted to the unit, and the reason is worth knowing: slice 7's and slice 7b's figures were taken by SAND 6's sweep, whose 24 instants are placed from the real wall clock, so which part of the 232-second breath they land in moves from run to run and the instant count moves with it. The bar itself is 0.42 at Full and 0.33 at Low, linear in WIND.amp between — clause 7b-5 above checks that arithmetic against the two constants the code carries`,
+          results.push([`Living World S4 slice 7c (owner decision 1): the blowing-sand bar SCALES with the wind, so the phone keeps what slice 7b gave it and the DESKTOP stops blowing all the time — over 24 fixed instants of the wind's 232-second breath, with the real windGust field read over the same 81 tiles the sweep uses and nothing random in the arithmetic, ${kpFull} of the 1944 tile-instants can raise sand at Wind motion FULL against its own bar of ${barF7c} — read off pbAirStreakBar, not written into this clause — where slice 7b's flat ${BAR7B} would have let ${kpFlat} of them — ${kpFlat ? (100 * kpFull / kpFlat).toFixed(1) : '?'}% of 7b's reach, in a number with no draw anywhere in it, and that is what the owner's complaint was about: not more sand at once, the cap of 14 held either way, but how much of the screen over how much of the cycle can raise any. At LOW the same arithmetic gives ${kpLow} tile-instants, the phone's gain from 7b and kept. Counting whole INSTANTS instead barely separates the two — ${kiFull} of 24 at Full against ${kiFlat} of 24 under slice 7b's flat bar, and ${kiLow} of 24 at Low against its own bar of ${barL7c}, ${kiOff} at Off — and it is reported here precisely because it is the weaker instrument: one strong gust somewhere on screen clears either bar, so the instant count asks a question both regimes answer yes to. The real spawner swept over the same instants agrees: FULL raises ${cFull ? cFull.tot : '?'} streaks on ${cFull ? cFull.hits : '?'} of 24 (slice 7, with this same 0.42 at Full, recorded 182 on 13 of 24; slice 7b's flat 0.33 made it 325 on 24 of 24), LOW raises ${cLow ? cLow.tot : '?'} on ${cLow ? cLow.hits : '?'} of 24 (slice 7b recorded 36 on 3 of 24), Off raises none at all (${cOff ? cOff.tot : '?'}), and neither setting ever passes the cap of 14 (${cFull ? cFull.peak : '?'} and ${cLow ? cLow.peak : '?'} alive at the peak, ${cFull ? cFull.over : '?'} and ${cLow ? cLow.over : '?'} over). Those sweep counts are reported inside a band and not asserted to the unit, and the reason is worth knowing: slice 7's and slice 7b's figures were taken by SAND 6's sweep, whose 24 instants are placed from the real wall clock, so which part of the 232-second breath they land in moves from run to run and the instant count moves with it. The bar itself is 0.42 at Full and 0.33 at Low, linear in WIND.amp between — clause 7b-5 above checks that arithmetic against the two constants the code carries`,
             !!scellQ && !!cFull && !!cLow && !!cOff &&
             kiFull > 0 && kiFlat > kiFull && kiLow > 0 && kiLow < 24 && kiOff === 0 &&
             kpFull > 0 && kpLow > 0 && kpFull < kpFlat * 0.8 && kpFlat > 0 &&
