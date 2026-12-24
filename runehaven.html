@@ -21989,18 +21989,35 @@ function pbTn(x, y, cell, salt) {        // tileable value noise, 0..1
    not this slice's — it is written up in docs/nightly/7b.md. */
 const PB_SAND_RIP_D = 32;        // TUNABLE: the ripple phase's divisor (pitch = PB_SAND_RIP_D / sqrt(20) art px)
 const PB_SAND_RIP_V = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];
+/* Living World S4 slice 7c step 6 (owner, Mon 21 Dec 2026, 7b.md decision 6).
+   The pick used to be an argmax over Math.cos and Math.sin, and ECMA-262
+   leaves both implementation-approximated: a seed whose base angle landed
+   within an ulp of one of the four decision boundaries could in principle
+   resolve differently on two engines, and then EVERY ripple on EVERY beach in
+   that world would differ between those two clients. Vanishingly unlikely per
+   seed; total when it happens. It is integer bucketing of the same base-angle
+   hash now — no transcendental at run time, only comparisons of one double
+   against eight decimal literals, which every engine does identically.
+   PB_SAND_RIP_B holds the eight h-values at which the old argmax changed its
+   answer. They were computed offline from the SAME projection it used
+   (a = h * 6.2832; gx = (cos a - sin a) * IW2, gy = (cos a + sin a) * IH2;
+   nearest candidate by normalised dot product), by bisection to 1e-16, and
+   checked back against the argmax over 400,000 evenly spaced h with ZERO
+   mismatches — so this removes the divergence class WITHOUT moving a single
+   beach: every seed keeps the vector it already had, and the crest still runs
+   square to the wind's base to within the same 26.57 deg the eight-vector set
+   costs. Eight boundaries is the whole decision because the screen-space angle
+   is monotonic in h: a rotation followed by an anisotropic scale preserves
+   cyclic order. run4 clause 7c-6 re-derives the boundaries from cos/sin and
+   compares vector for vector. */
+const PB_SAND_RIP_B = [0.051208071428037044, 0.12499970769630894, 0.19879134396458090,
+                       0.37499912308892686, 0.55120690221327284, 0.62499853848154474,
+                       0.69879017474981675, 0.87499795387416268];
 function pbSandRipple() {
-  const a0 = hash2(worldSeed | 0, 17, 9931) * 6.2832;      // windFrame's own base angle, with none of its breath
-  const wx = Math.cos(a0), wy = Math.sin(a0);
-  const gx = (wx - wy) * IW2, gy = (wx + wy) * IH2;        // the same wind in the axes the texture is laid in
-  const L = Math.hypot(gx, gy) || 1;
-  let best = PB_SAND_RIP_V[0], bestD = -2;
-  for (let i = 0; i < PB_SAND_RIP_V.length; i++) {
-    const v = PB_SAND_RIP_V[i];
-    const d = (v[0] * gx + v[1] * gy) / (L * Math.sqrt(v[0] * v[0] + v[1] * v[1]));
-    if (d > bestD) { bestD = d; best = v; }
-  }
-  return best;
+  const h = hash2(worldSeed | 0, 17, 9931);               // windFrame's own base angle, as a fraction of a turn
+  let i = 0;
+  while (i < PB_SAND_RIP_B.length && h >= PB_SAND_RIP_B[i]) i++;
+  return PB_SAND_RIP_V[i & 7];                            // i runs 0..8; the last bucket wraps onto the first
 }
 function pbTexGen(b) {
   const T = PB_TEX, buf = new Uint8ClampedArray(T * T * 4);
@@ -22606,6 +22623,7 @@ function debugPbInfo() {
               so a gate can measure the pitch off the code instead of quoting a number
               back to itself — a mutation of the divisor alone used to slip past. */
            PB_SAND_RIP_D, PB_SAND_RIP_V: PB_SAND_RIP_V.map(v => v.slice()), sandRipple: pbSandRipple(),
+           PB_SAND_RIP_B: PB_SAND_RIP_B.slice(),
            forgeCacheSize: forgeCache.size, forgeCachePx, FORGE_CACHE_MAX, FORGE_CACHE_PX, FORGE_ON, PB_TEX_ON, pbForgeOk,
            PB_BAKES_PER_FRAME, PB_MS_PER_FRAME, PB_TREE_BAKES_PER_FRAME, PB_TREE_MS_PER_FRAME };
 }
@@ -23351,13 +23369,17 @@ function pbLifeStepGull(g, u) {
     const x = g.x + R * c, y = g.y + R * rt * s;
     const vx = -R * s * g.w, vy = R * rt * c * g.w, sdx = vx - vy;
     const cyc = (u + g.ph[i * 4] * 1.9 + i * 3.1) % 8.5, flap = cyc < 1.4;
-    /* Living World S4 slice 7b step 1 (owner, Sun 20 Dec 2026): the flap's lift
-       is TAPERED to zero at the end of the burst. It used to be `cyc * 2`, which
-       ramped to 2.8 px over the 1.4 s flap and then vanished in the one frame
-       `flap` went false — a 2.800 px altitude snap every 8.5 s, with the gull's
-       shadow jumping with it (7.md R1). The factor is zero at cyc 1.4, so the
-       term now meets the no-flap branch instead of falling off it. */
-    const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? cyc * 2 * Math.max(0, 1 - cyc / 1.4) : 0);
+    /* Living World S4 slice 7c step 7 (owner, Mon 21 Dec 2026, 7b.md decision 7):
+       the flap's lift is a HALF-SINE. It was `cyc * 2` in slice 7 — ramping to
+       2.800 logical px over the 1.4 s burst and then vanishing in the one frame
+       `flap` went false, a 2.8 px snap every 8.5 s with the gull's shadow
+       jumping with it (7.md R1). Slice 7b tapered that with
+       `cyc * 2 * Math.max(0, 1 - cyc / 1.4)`, which killed the snap but cost
+       the lift: peak fell to 0.700 px at cyc 0.7 and the bird DESCENDED through
+       the back half of its own flap (7b.md decision 7). The half-sine is zero
+       at BOTH ends of the burst and keeps the full 2.8 px at the middle of it,
+       so there is no step at either edge and the lift is back. */
+    const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? 2.8 * Math.sin(Math.PI * cyc / 1.4) : 0);
     const fr = flap ? 1 + ((((pbLife_Ts * 5.5 + i) | 0)) & 1) : 0;
     pbLifeAdd(1, PB_LIFE_GULL, x, y, pbLifeSurfZ(x, y), alt, fr, sdx >= 0 ? 1 : -1, 0, pbLife_Al, 0);
   }
@@ -23634,6 +23656,12 @@ const PB_AIR_GLOW_CAP = 24;                                              // TUNA
 
 const pbAirChunks = new Map();
 const pbAirCells = new Map();
+/* Living World S4 slice 7c step 4: the mist's own clock and drift as they
+   stood on the last frame the wind was moving them. Wind motion Off reads
+   these instead of the live ones, so every bank freezes where it IS rather
+   than jumping to a shared phase. Both start at zero, so a session that
+   begins at Off shows a still, phase-staggered mist that has never drifted. */
+const pbAirMistFrz = { t: 0, spd: 0 };
 let pbAirBuilds = 0;
 const pbAirF = { no: -1, tS: 0, dayT: 0, na: 0, dusk: 0, sun: 0, low: 0, moon: 0, still: false, S: 1, shX: 0, shY: 0 };
 const pbAirSt = { foamSE: 0, foamNW: 0, wet: 0, glints: 0, glintCands: 0, dapples: 0, shafts: 0, mist: 0, glow: 0, lights: 0,
@@ -24140,12 +24168,28 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
        one of them. It used to stop only under Reduce motion (`still` is
        reduce-motion only), so at Off the drift fell to the 0.05 base — 53% of
        Full, not zero — and the 96-second bank cycle kept fading banks in and
-       re-rolling every puff (6.md). `frz` freezes both: no drift and no
-       re-forming. The tide, the Forest's dapple and its light shafts are
-       deliberately NOT touched — they keep moving at Off by the same answer,
-       and Reduce motion still stops everything as it did. */
-    const frz = still || !WIND.amp;
-    const spd = frz ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;         // tiles a second, downwind
+       re-rolling every puff (6.md). The tide, the Forest's dapple and its
+       light shafts are deliberately NOT touched — they keep moving at Off by
+       the same answer, and Reduce motion still stops everything as it did.
+
+       Slice 7c step 4 (owner, Mon 21 Dec 2026, 7b.md decision 4) changes WHERE
+       it freezes. 7b pinned every cell's age at CYC * 0.5, which is the shape
+       the Reduce-motion branch already had — and at that phase env is 1.0 in
+       EVERY cell at once, where phase-staggered cells at Full average
+       2/pi = 0.637. So switching Wind motion to Off made the Dark Forest about
+       1.6x foggier and perfectly uniform, and every bank re-rolled its position
+       on the way in. Off now freezes each cell at its OWN current phase, by
+       reading the clock and the drift as they stood on the last moving frame
+       (pbAirMistFrz), so nothing thickens and nothing jumps when the setting is
+       toggled. The drift is frozen with the clock and not merely zeroed,
+       because dr is (u - 0.5) * CYC * spd and zeroing spd alone would snap every
+       bank back to its undrifted birthplace — which is "moves" by another name.
+       REDUCE MOTION IS UNCHANGED: it is an accessibility setting, keeps its
+       CYC * 0.5 pin, and this branch is written so that it does. */
+    const frzRM = still, frzW = !still && !WIND.amp, frz = frzRM || frzW;
+    const spdLive = 0.05 + 0.09 * WIND.s * WIND.amp;               // tiles a second, downwind
+    const spd = frzW ? pbAirMistFrz.spd : frz ? 0 : spdLive;
+    if (!frz) { pbAirMistFrz.t = tS; pbAirMistFrz.spd = spdLive; }  // the last moving frame, for Off to fall back on
     const mx = me ? me.x : -999, my = me ? me.y : -999;
     let n = 0;
     for (let cy = c0y; cy <= c1y && n < PB_AIR_MIST_CAP - 2; cy++) for (let cx = c0x; cx <= c1x && n < PB_AIR_MIST_CAP - 2; cx++) {
@@ -24160,7 +24204,8 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
         if (pbAirCells.size > 4000) pbAirCells.clear();
       }
       if (!cell.any) continue;
-      const age = frz ? CYC * 0.5 : (tS + cell.ph) % CYC, k = frz ? 0 : Math.floor((tS + cell.ph) / CYC) & 255;
+      const tF = frzW ? pbAirMistFrz.t : tS;                      // slice 7c step 4: Off reads the frozen clock, Reduce motion its own pin
+      const age = frzRM ? CYC * 0.5 : (tF + cell.ph) % CYC, k = frzRM ? 0 : Math.floor((tF + cell.ph) / CYC) & 255;
       const u = age / CYC, env = Math.sin(Math.PI * u);
       if (env < 0.06) continue;
       const bx = cx * CELL + hash2(cx, cy, 3811 + k * 7) * CELL, by = cy * CELL + hash2(cx, cy, 3813 + k * 7) * CELL;
@@ -24219,6 +24264,24 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
    --------------------------------------------------------------------- */
 const PB_AIR_PETAL_COLS = ["#f2b4cf", "#f6f1e6", "#f4dc7a", "#f2b4cf", "#f6f1e6"];
 const PB_AIR_PETAL_CAP = 16, PB_AIR_STREAK_CAP = 14, PB_AIR_PART_LIMIT = 159;   // the ambient spawner itself only runs below 160
+/* Living World S4 slice 7c step 1 (owner, Mon 21 Dec 2026, 7b.md decision 1).
+   Slice 7b lowered the blowing-sand bar from a flat 0.42 to a flat 0.33 so a
+   phone at Wind motion Low would see sand blow at all — but the bar is GLOBAL,
+   so the desktop moved with it: at Full the same 24-instant sweep went from 182
+   streaks on 13 of 24 instants to 325 on 24 of 24. Peak alive is 14 either way,
+   the cap, so what changed at Full was how OFTEN sand blows, not how much — it
+   used to stop for about half the wind's breath and then never did. The bar
+   SCALES with WIND.amp now: 0.42 at Full, 0.33 at Low, linear between, so Low
+   moves and Full is back where slice 7 measured it. Off raises none whatever
+   this returns — WIND.amp is 0 there and pbAirSpawn returns on that line long
+   before it reaches the bar. */
+const PB_AIR_STREAK_BAR = { low: 0.33, full: 0.42 };     // TUNABLE: the bar at Wind motion Low and at Full (the owner's own two numbers)
+const PB_AIR_STREAK_ZTAU = 0.15;     // TUNABLE (the owner's number): seconds a streak takes to settle onto a new ground datum
+const PB_AIR_STREAK_ZSTEP = 1.6;     // TUNABLE: the hardest z move allowed in one frame, logical px — strictly inside the owner's 2 px bound
+function pbAirStreakBar() {
+  const L = PB_AIR_STREAK_BAR.low, F = PB_AIR_STREAK_BAR.full;
+  return L + (F - L) * (WIND.amp - WIND_AMP.low) / (WIND_AMP.full - WIND_AMP.low);
+}
 function pbAirCount(kind) { let n = 0; for (let i = 0; i < particles.length; i++) if (particles[i].kind === kind) n++; return n; }
 /* called by the ambient spawner for each tile it samples */
 function pbAirSpawn(tx, ty, b, isNight) {
@@ -24244,29 +24307,30 @@ function pbAirSpawn(tx, ty, b, isNight) {
        never has weather (weatherTypeFor returns "clear" for B.SAND on every roll, and the
        one strength that would clear 0.42 is snow's 0.4875, which falls on ROCK and PEAK
        alone). So the signature effect the README gives this biome was desktop-at-Full only
-       (7.md). The bar is 0.33: Low's own peak clears it, and Off still raises none, because
-       WIND.amp is 0 there and the whole spawner returns on it. */
+       (7.md). Slice 7c step 1 (owner, Mon 21 Dec 2026) makes the bar SCALE with WIND.amp
+       instead — 0.42 at Full, 0.33 at Low — because 7b's flat 0.33 moved the DESKTOP too
+       (7b.md decision 1). Low's own peak of 0.3575 still clears it, Full is back at slice
+       7's number, and Off still raises none, because WIND.amp is 0 there and the whole
+       spawner returns on it. */
     const k = WIND.s * WIND.amp * (0.7 + 0.6 * windGust(tx + 0.5, ty + 0.5));
-    if (k > 0.33 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {
+    if (k > pbAirStreakBar() && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {
       const sp = 2.6 + 3.2 * k + Math.random() * 1.2;
       /* Living World S4 slice 7b step 2 (owner, Sun 20 Dec 2026): the spawn
          offset is KEPT and remembered as `zo`, and `z` starts from the ground
          under the streak instead of being an absolute world height. 7.md R2:
          a streak covers 3-8 tiles in its 0.7-1.4 s life off a beach at most
          five wide, so most of them leave the sand — and with an absolute z
-         they were drawn about 14 px inside a slope one step up. pbAirStep
-         re-bases z every step, so that half is fixed.
-         TWO THINGS THIS DOES NOT DO, both reported in docs/nightly/7b.md and
-         neither this slice's to decide. It does not fix the SEA half of R2:
-         groundZ is max(0, heightAt) * HZ, so it reads 0 over water, where this
-         module's own water datum is pbLifeSurfZ's -HZ — a streak out over the
-         sea sits exactly where it used to. The owner's instruction names
-         groundZ, and moving streaks down onto the water is a look change.
-         And because groundZ is a step function of the whole tile, z now moves
-         HZ = 16 px in the one frame a streak crosses a height boundary, which
-         it does several times in its life: the float is traded for a pop. */
+         they were drawn about 14 px inside a slope one step up.
+         Slice 7c step 2 (owner, Mon 21 Dec 2026, 7b.md decision 2) finishes
+         the SEA half 7b left open. 7b's datum was groundZ, which is
+         max(0, heightAt) * HZ and so reads 0 over water, where this module's
+         own water datum is pbLifeSurfZ's -HZ — a streak out over the sea sat
+         about 16 px above it. The datum is pbLifeSurfZ now, which is the SAME
+         number as groundZ on every tile at or above ground level and -HZ over
+         water, so one call covers both halves and the land half is unchanged
+         to the bit. */
       const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;
-      particles.push({ x: sx0, y: sy0, z: groundZ(sx0, sy0) + szo, zo: szo,
+      particles.push({ x: sx0, y: sy0, z: pbLifeSurfZ(sx0, sy0) + szo, zo: szo,
         vx: WIND.dx * sp, vy: WIND.dy * sp, vz: 0, life: 0.7 + Math.random() * 0.7, maxLife: 1.4,
         col: "#efe4bc", size: 1, kind: "sandstreak", ph: Math.random() * 9, pbAir: 1 });
       pbAirSt.streakSpawns++;
@@ -24284,8 +24348,26 @@ function pbAirStep(p, dt, t) {
   } else {
     p.x += p.vx * dt; p.y += p.vy * dt;
     /* slice 7b step 2: the streak rides the ground under it. The offset it
-       was spawned with is kept; only the datum under it moves. */
-    p.z = groundZ(p.x, p.y) + (p.zo || 0);
+       was spawned with is kept; only the datum under it moves. Slice 7c step 2
+       makes that datum pbLifeSurfZ, so the sea counts as a surface too.
+       Slice 7c step 3 (owner, 7b.md decision 3): it EASES onto the new datum
+       instead of stepping onto it. pbLifeSurfZ is a step function of the whole
+       tile, so 7b's direct assignment moved z by HZ = 16 px in the single
+       frame a streak crossed a height boundary — which it does several times in
+       a 0.7-1.4 s life at 3.7-5.9 tiles a second. The owner asked for about
+       0.15 s and for no frame-to-frame step over 2 logical px. A 0.15 s ease
+       alone cannot promise the second: the main loop clamps dt at 0.05 s, and
+       16 px eased at that dt is 5.33 px in one frame. So the ease carries a
+       hard per-frame ceiling as well, PB_AIR_STREAK_ZSTEP, which holds the
+       2 px bound at EVERY dt the loop can hand this function rather than only
+       at the rate a harness happens to sample. */
+    const zT = pbLifeSurfZ(p.x, p.y) + (p.zo || 0), zD = zT - p.z;
+    if (zD) {
+      let mv = zD * Math.min(1, dt / PB_AIR_STREAK_ZTAU);
+      if (mv > PB_AIR_STREAK_ZSTEP) mv = PB_AIR_STREAK_ZSTEP;
+      else if (mv < -PB_AIR_STREAK_ZSTEP) mv = -PB_AIR_STREAK_ZSTEP;
+      p.z += mv;
+    }
   }
 }
 function pbAirDrawParticle(p, px, py, a, t) {
@@ -24331,7 +24413,9 @@ function debugPbAirInfo() {
     /* slice 7b step 2: every live streak's spawn offset and how far it really
        sits above the ground under it, so a gate can prove the streak is BORN
        on the ground and not only corrected on its first step. */
-    streakZ: pbAirCount("sandstreak") ? particles.filter(p => p.kind === "sandstreak").map(p => ({ zo: p.zo, dz: +(p.z - groundZ(p.x, p.y)).toFixed(6) })) : [],
+    streakZ: pbAirCount("sandstreak") ? particles.filter(p => p.kind === "sandstreak").map(p => ({ zo: p.zo, dz: +(p.z - pbLifeSurfZ(p.x, p.y)).toFixed(6), water: heightAt(Math.floor(p.x), Math.floor(p.y)) < 0 ? 1 : 0 })) : [],
+    streakBar: pbAirStreakBar(), PB_AIR_STREAK_BAR: { low: PB_AIR_STREAK_BAR.low, full: PB_AIR_STREAK_BAR.full },
+    PB_AIR_STREAK_ZTAU, PB_AIR_STREAK_ZSTEP, mistFrz: { t: pbAirMistFrz.t, spd: pbAirMistFrz.spd },
     caps: { glints: PB_AIR_GLINT_CAP, dapples: PB_AIR_DAPPLE_CAP, shafts: PB_AIR_SHAFT_CAP, mist: PB_AIR_MIST_CAP, glow: PB_AIR_GLOW_CAP, petals: PB_AIR_PETAL_CAP, sandStreaks: PB_AIR_STREAK_CAP },
     tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, run: PB_AIR_TIDE_RUN, slope: PB_AIR_TIDE_SLOPE, now: pbAirTide(0, 0, 0) },
     ms: { last: +st.ms.toFixed(3), avg: +st.msAvg.toFixed(3), max: +st.msMax.toFixed(3) },
