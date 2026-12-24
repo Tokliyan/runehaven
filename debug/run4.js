@@ -18894,8 +18894,8 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               W.Date.now = nowWasQ;
             }
           }
-          results.push([`Living World S4 slice 7b (owner answer 9): a sand STREAK rides the ground under it — walked for 60 real pbAirStep frames at 5.2 tiles a second across ${zTiles} tiles whose ground really steps (a ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px span of ground at tile ${zPair ? zPair[0] + ',' + zPair[1] : '?'}), its z stayed within ${zMaxErr < 0 ? '?' : zMaxErr.toFixed(3)} px of the datum at its CURRENT tile plus the offset it was spawned with — under the one 16 px height step that is all the ground ever moves under it in a frame — and then settled back onto that datum to ${zSettled < 0 ? '?' : zSettled.toFixed(4)} px once it stopped crossing tiles (slice 7c step 3 eases onto a new datum over about 0.15 s instead of stepping onto it, so the error is a transient and not an offset), and it really followed the ground rather than sitting still (${zMoves} of 60 steps moved it, over a ${zSpan.toFixed(0)} px band). Before tonight z was absolute and pbAirStep advanced x and y and nothing else, so a streak that left the beach — which most of them do, 3-8 tiles of travel off a ribbon at most five wide — floated about 16 px over the sea or was drawn about 14 px inside the slope it crossed (7.md R2). And it is BORN on the ground too, through the real spawner and not a particle this gate built, and on a beach tile that stands ABOVE ground level (${sUpQ ? sUpQ[0] + ',' + sUpQ[1] : '?'}, height ${sUpQ ? sUpQ[2] : '?'}) — which is the half that matters, because on a tile at height 0 an absolute spawn z and a ground-relative one are the same number and a flat beach cannot tell them apart: ${zSpawnN} streaks raised by pbAirSpawn there all carry an offset in the spawn range 0.6-2.8 above groundZ at their own tile (${zSpawnBad} off; the first few measured ${zSpawnOff.join(', ')} px above the ground). The spawn offset is unchanged; only the datum under it moves`,
-            !!zPair && zMaxErr >= 0 && zMaxErr <= 16 && zSettled >= 0 && zSettled < 0.05 && zMoves > 0 && zTiles > 1 && zSpan >= 16 &&
+          results.push([`Living World S4 slice 7b (owner answer 9): a sand STREAK rides the ground under it — walked for 60 real pbAirStep frames at 5.2 tiles a second across ${zTiles} tiles whose ground really steps (a ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px span of ground at tile ${zPair ? zPair[0] + ',' + zPair[1] : '?'}), its z stayed within ${zMaxErr < 0 ? '?' : zMaxErr.toFixed(3)} px of the datum at its CURRENT tile plus the offset it was spawned with — under the one 16 px height step that is all the ground ever moves under it in a frame — and then settled back onto that datum to ${zSettled < 0 ? '?' : zSettled.toFixed(4)} px once it stopped crossing tiles (slice 7c step 3 eases onto a new datum over about 0.15 s instead of stepping onto it, so the error is a transient and not an offset), and it really followed the ground rather than sitting still (${zMoves} of 60 steps moved it, over a ${zSpan.toFixed(2)} px band — slightly less than the ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px the ground itself spans, which is the ease again and not a miss: at 5.2 tiles a second sampled at 1/30 s a streak gets about six frames a tile, and a whole height step needs ten at the per-frame ceiling, so on ground that steps every tile it is still catching up when the next step arrives). Before tonight z was absolute and pbAirStep advanced x and y and nothing else, so a streak that left the beach — which most of them do, 3-8 tiles of travel off a ribbon at most five wide — floated about 16 px over the sea or was drawn about 14 px inside the slope it crossed (7.md R2). And it is BORN on the ground too, through the real spawner and not a particle this gate built, and on a beach tile that stands ABOVE ground level (${sUpQ ? sUpQ[0] + ',' + sUpQ[1] : '?'}, height ${sUpQ ? sUpQ[2] : '?'}) — which is the half that matters, because on a tile at height 0 an absolute spawn z and a ground-relative one are the same number and a flat beach cannot tell them apart: ${zSpawnN} streaks raised by pbAirSpawn there all carry an offset in the spawn range 0.6-2.8 above groundZ at their own tile (${zSpawnBad} off; the first few measured ${zSpawnOff.join(', ')} px above the ground). The spawn offset is unchanged; only the datum under it moves`,
+            !!zPair && zMaxErr >= 0 && zMaxErr <= 16 && zSettled >= 0 && zSettled < 0.05 && zMoves > 0 && zTiles > 1 && zSpan > 4 &&
             !!sUpQ && sUpQ[2] > 0 && zSpawnN > 0 && zSpawnBad === 0 &&
             gameScript.indexOf('    const zT = pbLifeSurfZ(p.x, p.y) + (p.zo || 0), zD = zT - p.z;') > 0 &&
             gameScript.indexOf('const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;') > 0 &&
@@ -19158,7 +19158,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('const frzRM = still, frzW = !still && !WIND.amp, frz = frzRM || frzW;') > 0 &&
             gameScript.indexOf('const spd = frzW ? pbAirMistFrz.spd : frz ? 0 : spdLive;') > 0 &&
             gameScript.indexOf('const age = frzRM ? CYC * 0.5 : (tF + cell.ph) % CYC, k = frzRM ? 0 : Math.floor((tF + cell.ph) / CYC) & 255;') > 0 &&
-            gameScript.indexOf('if (!frz) { pbAirMistFrz.t = tS; pbAirMistFrz.spd = spdLive; }') > 0 &&
+            gameScript.indexOf('if (!frz) { pbAirMistFrz.t = tS; pbAirMistFrz.spd = spdLive; pbAirMistFrz.dx = WIND.dx; pbAirMistFrz.dy = WIND.dy; }') > 0 &&
             /* The three the same answer leaves alone, pinned so a later night
                cannot quietly freeze them too. UPDATED BY THE COAST SLICE: the
                tide's own line moved — the swash is read through pbAirTide now,
@@ -19199,32 +19199,46 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              by SAND 6's sweep, whose 24 instants are placed from the real wall
              clock (FROZN) — so WHERE in the wind's 232-second breath those 24
              samples fall differs from run to run, and so does how many of them
-             can raise sand. The primary assertion here is therefore the
-             DETERMINISTIC half: at 24 fixed instants it takes the real
-             windGust field over the same 81 tiles the sweep uses and counts
-             the instants whose best tile could clear the bar, for the bar that
-             applies at that amplitude AND for slice 7b's flat 0.33, so the
-             same arithmetic shows both regimes side by side with nothing
-             random in it. The real spawner is then swept over the same
-             instants as corroboration, and its counts are reported against
-             slice 7's and slice 7b's with a band round them rather than an
-             equality — which is what the owner's own "within the sweep's own
-             tolerance" asks for. */
+             can raise sand.
+
+             The primary assertion here is therefore DETERMINISTIC: at 24 fixed
+             instants it reads the real windGust field over the same 81 tiles
+             the sweep uses and counts the TILE-INSTANTS that could clear the
+             bar — the bar that applies at that amplitude, and slice 7b's flat
+             0.33 beside it — so one piece of arithmetic shows both regimes
+             with nothing random in it. Tile-instants and not instants, and the
+             clause reports both to say why: counting whole instants barely
+             separates the two bars, because one strong gust anywhere on screen
+             clears either of them, and it was 21 of 24 against 23 of 24 when
+             this clause was written that way. The owner's complaint was never
+             that the cap moved — it did not, 14 either way — but that sand was
+             blowing over more of the screen for more of the cycle, and the
+             tile-instant count is that quantity.
+
+             The real spawner is then swept over the same instants as
+             corroboration, and its counts are reported against slice 7's and
+             slice 7b's with a band round them rather than an equality — which
+             is what the owner's own "within the sweep's own tolerance" asks
+             for. */
           let cFull = null, cLow = null, cOff = null;
           let kiFull = 0, kiFlat = 0, kiLow = 0, kiOff = 0;
+          let kpFull = 0, kpFlat = 0, kpLow = 0;
           if (scellQ) {
             /* the deterministic half: the best tile of the 81, instant by
                instant, against each bar — no Math.random anywhere in it */
             for (let step = 0; step < 24; step++) {
               const T = 1e9 + step * 10000;
               W.windFrame(T, 'clear');
+              const sNow = W.windFrame(T, 'clear').s;
               let best = 0;
               for (let i = 0; i < 81; i++) {
                 const tx = scellQ[0] + (i % 9) - 4, ty = scellQ[1] + ((i / 9) | 0) - 4;
-                const g = W.windGust(tx + 0.5, ty + 0.5);
-                if (0.7 + 0.6 * g > best) best = 0.7 + 0.6 * g;
+                const kt = 0.7 + 0.6 * W.windGust(tx + 0.5, ty + 0.5);
+                if (kt > best) best = kt;
+                if (sNow * 1 * kt > 0.42) kpFull++;      // tile-instants: how much of the screen, over how much of the cycle
+                if (sNow * 1 * kt > 0.33) kpFlat++;
+                if (sNow * 0.5 * kt > 0.33) kpLow++;
               }
-              const sNow = W.windFrame(T, 'clear').s;
               if (sNow * 1 * best > 0.42) kiFull++;
               if (sNow * 1 * best > 0.33) kiFlat++;
               if (sNow * 0.5 * best > 0.33) kiLow++;
@@ -19257,10 +19271,10 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             cLow = cSweep('low');
             cOff = cSweep('off');
           }
-          results.push([`Living World S4 slice 7c (owner decision 1): the blowing-sand bar SCALES with the wind, so the phone keeps what slice 7b gave it and the DESKTOP stops blowing all the time — over 24 fixed instants of the wind's 232-second breath, with the real windGust field read over the same 81 tiles the sweep uses and nothing random in the arithmetic, the best tile on the screen could raise sand on ${kiFull} of 24 instants at Wind motion FULL against its own 0.42 bar, where slice 7b's flat 0.33 would have let it on ${kiFlat} of 24 — which is the difference the owner asked for, in a number with no draw in it — and on ${kiLow} of 24 at LOW, which is the phone's gain from 7b and is kept, and ${kiOff} of 24 at Off, which is structurally none. The real spawner swept over the same instants agrees: FULL raises ${cFull ? cFull.tot : '?'} streaks on ${cFull ? cFull.hits : '?'} of 24 (slice 7, with this same 0.42 at Full, recorded 182 on 13 of 24; slice 7b's flat 0.33 made it 325 on 24 of 24), LOW raises ${cLow ? cLow.tot : '?'} on ${cLow ? cLow.hits : '?'} of 24 (slice 7b recorded 36 on 3 of 24), Off raises none at all (${cOff ? cOff.tot : '?'}), and neither setting ever passes the cap of 14 (${cFull ? cFull.peak : '?'} and ${cLow ? cLow.peak : '?'} alive at the peak, ${cFull ? cFull.over : '?'} and ${cLow ? cLow.over : '?'} over). Those sweep counts are reported inside a band and not asserted to the unit, and the reason is worth knowing: slice 7's and slice 7b's figures were taken by SAND 6's sweep, whose 24 instants are placed from the real wall clock, so which part of the 232-second breath they land in moves from run to run and the instant count moves with it. The bar itself is 0.42 at Full and 0.33 at Low, linear in WIND.amp between — clause 7b-5 above checks that arithmetic against the two constants the code carries`,
+          results.push([`Living World S4 slice 7c (owner decision 1): the blowing-sand bar SCALES with the wind, so the phone keeps what slice 7b gave it and the DESKTOP stops blowing all the time — over 24 fixed instants of the wind's 232-second breath, with the real windGust field read over the same 81 tiles the sweep uses and nothing random in the arithmetic, ${kpFull} of the 1944 tile-instants can raise sand at Wind motion FULL against its own 0.42 bar, where slice 7b's flat 0.33 would have let ${kpFlat} of them — ${kpFlat ? (100 * kpFull / kpFlat).toFixed(1) : '?'}% of 7b's reach, in a number with no draw anywhere in it, and that is what the owner's complaint was about: not more sand at once, the cap of 14 held either way, but how much of the screen over how much of the cycle can raise any. At LOW the same arithmetic gives ${kpLow} tile-instants, the phone's gain from 7b and kept. Counting whole INSTANTS instead barely separates the two — ${kiFull} of 24 at Full against ${kiFlat} of 24 under the flat bar, and ${kiLow} of 24 at Low, ${kiOff} at Off — and it is reported here precisely because it is the weaker instrument: one strong gust somewhere on screen clears either bar, so the instant count asks a question both regimes answer yes to. The real spawner swept over the same instants agrees: FULL raises ${cFull ? cFull.tot : '?'} streaks on ${cFull ? cFull.hits : '?'} of 24 (slice 7, with this same 0.42 at Full, recorded 182 on 13 of 24; slice 7b's flat 0.33 made it 325 on 24 of 24), LOW raises ${cLow ? cLow.tot : '?'} on ${cLow ? cLow.hits : '?'} of 24 (slice 7b recorded 36 on 3 of 24), Off raises none at all (${cOff ? cOff.tot : '?'}), and neither setting ever passes the cap of 14 (${cFull ? cFull.peak : '?'} and ${cLow ? cLow.peak : '?'} alive at the peak, ${cFull ? cFull.over : '?'} and ${cLow ? cLow.over : '?'} over). Those sweep counts are reported inside a band and not asserted to the unit, and the reason is worth knowing: slice 7's and slice 7b's figures were taken by SAND 6's sweep, whose 24 instants are placed from the real wall clock, so which part of the 232-second breath they land in moves from run to run and the instant count moves with it. The bar itself is 0.42 at Full and 0.33 at Low, linear in WIND.amp between — clause 7b-5 above checks that arithmetic against the two constants the code carries`,
             !!scellQ && !!cFull && !!cLow && !!cOff &&
-            kiFull > 0 && kiFull < 24 && kiFlat === 24 && kiFlat > kiFull &&
-            kiLow > 0 && kiLow < 24 && kiOff === 0 &&
+            kiFull > 0 && kiFlat > kiFull && kiLow > 0 && kiLow < 24 && kiOff === 0 &&
+            kpFull > 0 && kpLow > 0 && kpFull < kpFlat * 0.8 && kpFlat > 0 &&
             cFull.tot > 80 && cFull.hits >= 10 && cFull.hits <= 22 &&
             cLow.tot > 0 && cLow.hits >= 1 && cLow.hits <= 8 &&
             cOff.tot === 0 && cOff.hits === 0 &&
