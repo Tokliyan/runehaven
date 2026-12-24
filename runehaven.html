@@ -24190,15 +24190,48 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
        on the way in. Off now freezes each cell at its OWN current phase, by
        reading the clock and the drift as they stood on the last moving frame
        (pbAirMistFrz), so nothing thickens and nothing jumps when the setting is
-       toggled. The drift is frozen with the clock and not merely zeroed,
+       turned OFF. The drift is frozen with the clock and not merely zeroed,
        because dr is (u - 0.5) * CYC * spd and zeroing spd alone would snap every
        bank back to its undrifted birthplace — which is "moves" by another name.
        REDUCE MOTION IS UNCHANGED: it is an accessibility setting, keeps its
-       CYC * 0.5 pin, and this branch is written so that it does. */
+       CYC * 0.5 pin, and this branch is written so that it does.
+
+       THREE LIMITS OF THAT, all found by the slice's fresh-context review and
+       written down here rather than claimed away, because the next session
+       reads this before it reads the code.
+       (a) It is one-way. Going back from Off to Low or Full, tF reverts to the
+           live tS, which has advanced by the whole time spent at Off, so age,
+           k, bx, by and dr all move at once. The owner's instruction and its
+           gate are both about the Off direction, and slice 7b jumped in this
+           direction too, so this is not a regression — but it is not "no jump
+           either way" either.
+       (b) The snapshot is not refreshed while Reduce motion is on, because the
+           guard below is !frz and frz covers both. So turning Reduce motion OFF
+           while Wind motion is Off moves the mist from the CYC * 0.5 pin to
+           whatever this snapshot last held — at worst its t = 0 initial value,
+           in a session that has never had a moving mist frame. SOME jump there
+           is unavoidable the moment the two settings are allowed to look
+           different, which is exactly what the owner asked for; how stale the
+           landing is, is not. The one-line change would be to refresh t, dx and
+           dy on every !frzW frame and spd only on every !frz one. It is NOT
+           made here: it changes where a still picture sits, which is a look
+           question, and docs/nightly/7c.md puts it to the owner.
+       (c) What this freezes is the WIND. The day clock (thick), the local
+           player (part) and the camera are all still live at Off, by the same
+           owner answer that keeps the tide and the dapple moving — so "frames
+           at Off stay identical" is true of the mist's own inputs, and the
+           run4 clause that asserts it pins the hour, the player and the camera
+           to say exactly that and no more. */
     const frzRM = still, frzW = !still && !WIND.amp, frz = frzRM || frzW;
     const spdLive = 0.05 + 0.09 * WIND.s * WIND.amp;               // tiles a second, downwind
     const spd = frzW ? pbAirMistFrz.spd : frz ? 0 : spdLive;
-    const mwx = frzW ? pbAirMistFrz.dx : WIND.dx, mwy = frzW ? pbAirMistFrz.dy : WIND.dy;   // the drift is a VECTOR: Off freezes where it points too
+    /* the drift is a VECTOR: Off freezes where it points as well as how far.
+       Under REDUCE motion these stay live and that is safe rather than lucky,
+       but only just: frzRM pins age at CYC * 0.5, so u is 0.5 and
+       dr = (u - 0.5) * CYC * spd is exactly zero, and a zero drift cannot point
+       anywhere. If a later night ever moves Reduce motion off that pin, this
+       line has to be revisited with it. */
+    const mwx = frzW ? pbAirMistFrz.dx : WIND.dx, mwy = frzW ? pbAirMistFrz.dy : WIND.dy;
     if (!frz) { pbAirMistFrz.t = tS; pbAirMistFrz.spd = spdLive; pbAirMistFrz.dx = WIND.dx; pbAirMistFrz.dy = WIND.dy; }  // the last moving frame, for Off to fall back on
     const mx = me ? me.x : -999, my = me ? me.y : -999;
     let n = 0;
@@ -24289,6 +24322,14 @@ const PB_AIR_PETAL_CAP = 16, PB_AIR_STREAK_CAP = 14, PB_AIR_PART_LIMIT = 159;   
 const PB_AIR_STREAK_BAR = { low: 0.33, full: 0.42 };     // TUNABLE: the bar at Wind motion Low and at Full (the owner's own two numbers)
 const PB_AIR_STREAK_ZTAU = 0.15;     // TUNABLE (the owner's number): seconds a streak takes to settle onto a new ground datum
 const PB_AIR_STREAK_ZSTEP = 1.6;     // TUNABLE: the hardest z move allowed in one frame, logical px — strictly inside the owner's 2 px bound
+/* NOTE for whoever reads this next: at WIND.amp 0 — Wind motion Off, and
+   Reduce motion, which drives amp to 0 too — this extrapolates to 0.24, BELOW
+   the Low bar. Nothing ever consults it there: pbAirSpawn returns on
+   !WIND.amp before it reaches this, and k is exactly 0 at amp 0 anyway, so
+   "Off raises none" is true twice over. It is left as the owner's plain
+   straight line rather than clamped, because the instruction is "linear in
+   WIND.amp between them" and 0.24 is what that line says. Do not write a gate
+   that asserts debugPbAirInfo().streakBar is at least the Low bar. */
 function pbAirStreakBar() {
   const L = PB_AIR_STREAK_BAR.low, F = PB_AIR_STREAK_BAR.full;
   return L + (F - L) * (WIND.amp - WIND_AMP.low) / (WIND_AMP.full - WIND_AMP.low);
@@ -24371,7 +24412,17 @@ function pbAirStep(p, dt, t) {
        16 px eased at that dt is 5.33 px in one frame. So the ease carries a
        hard per-frame ceiling as well, PB_AIR_STREAK_ZSTEP, which holds the
        2 px bound at EVERY dt the loop can hand this function rather than only
-       at the rate a harness happens to sample. */
+       at the rate a harness happens to sample.
+       AND WHAT THAT COSTS, found by the slice's fresh-context review and
+       reported in docs/nightly/7c.md rather than tuned away: slice 7b's
+       assignment was never wrong in POSITION, only discontinuous. The ease is
+       the other way round — continuous, and wrong in position for the whole
+       settling window, so a streak crossing onto a tile one step up is briefly
+       inside the slope again, which is 7.md R2's own symptom in transient
+       form. A 16 px step needs about 0.5 s to come within half a pixel, and a
+       streak crosses a tile every 0.17-0.27 s at 3.7-5.9 tiles a second, so
+       over broken ground it carries a standing lag of a few px and never quite
+       arrives. Both numbers in it are the owner's: the 0.15 s and the 2 px. */
     const zT = pbLifeSurfZ(p.x, p.y) + (p.zo || 0), zD = zT - p.z;
     if (zD) {
       let mv = zD * Math.min(1, dt / PB_AIR_STREAK_ZTAU);
