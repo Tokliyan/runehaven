@@ -18440,7 +18440,8 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              and this gate sweeps a whole cycle, 24 instants ten seconds
              apart.
 
-             UPDATED BY SLICE 7b, and the reason is the owner's. Slice 7
+             UPDATED BY SLICE 7b AND AGAIN BY SLICE 7c, and the reason is the
+             owner's both times. Slice 7
              REPORTED a finding here: at Wind motion LOW — what every phone
              defaults to — a clear sky raised NOT ONE streak anywhere in the
              cycle, because 0.550 * 0.5 * 1.3 is 0.3575 and the bar was 0.42,
@@ -18454,7 +18455,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              at Low, which is the harder half to satisfy, and every other row
              of the table — Off, rain, fog, switch off, the cap — is
              unchanged and still asserted. Nothing here was dropped or
-             loosened: one row inverted by owner decision and the rest stand. */
+             loosened: one row inverted by owner decision and the rest stand.
+
+             Slice 7c moves the same line once more, and the only thing that
+             changes in this clause is the pinned expression. 7b.md reported
+             that the flat 0.33 raised the FULL side too (182 streaks on 13 of
+             24 instants became 325 on 24 of 24), so the owner made the bar
+             scale with WIND.amp — 0.42 at Full, 0.33 at Low (decision 1).
+             Every row of this table still asserts exactly what it asserted:
+             Full raises streaks, Low raises streaks, Off and the rain and the
+             fog and the switch-off raise none, the cap holds. Clause 7c-1
+             below is where the two amplitudes are measured against the tables
+             slice 7 and slice 7b each left behind. */
           const streakCap = W.debugPbAirInfo().caps.sandStreaks;
           const sweepN = (mode, kind, on, isNight) => {
             W.debugSetPb({ biomes: { plains: false, sand: !!on } });
@@ -18511,7 +18523,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             sRain = sweepN('full', 'rain', true, false);
             sFog = sweepN('full', 'fog', true, false);
           }
-          results.push([`Living World S4 Sand: blowing sand streaks off the beach, and off nothing else — swept over a whole 232-second cycle of the wind's own slow breath (24 instants ten seconds apart, 300 spawner calls each, clear sky, midday, the world clock pinned at each instant, each of them from an EMPTY particle array — the gates above leave ${partsBefore} of the spawner's own 159 in it and Reduce motion does not retire them, so debugLifeAt empties it outright, down to ${partsAfter}, before every instant): at Wind motion FULL it raised ${sFull ? sFull.tot : '?'} streaks on ${sFull ? sFull.hits : '?'} of the 24 instants, peaking at ${sFull ? sFull.peak : '?'} alive against the cap of ${streakCap} and never once over it (${sFull ? sFull.over : '?'} over); the same sweep raised NONE with the Sand's switch off (${sNoSw ? sNoSw.tot : '?'}), none in the rain (${sRain ? sRain.tot : '?'}), none in fog (${sFog ? sFog.tot : '?'}) and none with Wind motion Off (${sOff ? sOff.tot : '?'}); and — the row slice 7b turned over on the owner's answer 6 — it DOES now blow at Wind motion LOW, the phone default, ${sLow ? sLow.tot : '?'} streaks on ${sLow ? sLow.hits : '?'} of the 24 instants, where slice 7 measured zero over the whole cycle. The spawner asks for WIND.s * amp * (0.7 + 0.6 * gust) over 0.33 now rather than 0.42, and a clear sky at half amplitude peaks at 0.3575, so Low clears it and Off still cannot (WIND.amp is 0 there and the spawner returns on that line before it reaches this one)`,
+          results.push([`Living World S4 Sand: blowing sand streaks off the beach, and off nothing else — swept over a whole 232-second cycle of the wind's own slow breath (24 instants ten seconds apart, 300 spawner calls each, clear sky, midday, the world clock pinned at each instant, each of them from an EMPTY particle array — the gates above leave ${partsBefore} of the spawner's own 159 in it and Reduce motion does not retire them, so debugLifeAt empties it outright, down to ${partsAfter}, before every instant): at Wind motion FULL it raised ${sFull ? sFull.tot : '?'} streaks on ${sFull ? sFull.hits : '?'} of the 24 instants, peaking at ${sFull ? sFull.peak : '?'} alive against the cap of ${streakCap} and never once over it (${sFull ? sFull.over : '?'} over); the same sweep raised NONE with the Sand's switch off (${sNoSw ? sNoSw.tot : '?'}), none in the rain (${sRain ? sRain.tot : '?'}), none in fog (${sFog ? sFog.tot : '?'}) and none with Wind motion Off (${sOff ? sOff.tot : '?'}); and — the row slice 7b turned over on the owner's answer 6 — it DOES now blow at Wind motion LOW, the phone default, ${sLow ? sLow.tot : '?'} streaks on ${sLow ? sLow.hits : '?'} of the 24 instants, where slice 7 measured zero over the whole cycle. The spawner asks for WIND.s * amp * (0.7 + 0.6 * gust) over a bar that SCALES with WIND.amp since slice 7c — 0.33 at Low, 0.42 at Full — and a clear sky at half amplitude peaks at 0.3575, so Low clears its own bar and Off still cannot (WIND.amp is 0 there and the spawner returns on that line before it reaches this one)`,
             !!scell && partsBefore >= 0 && partsAfter === 0 &&
             !!sFull && sFull.tot > 0 && sFull.hits > 0 && sFull.over === 0 && sFull.peak <= streakCap &&
             !!sNoSw && sNoSw.tot === 0 && !!sRain && sRain.tot === 0 && !!sFog && sFog.tot === 0 &&
@@ -18519,7 +18531,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
             gameScript.indexOf('  } else if (b === B.SAND && PIXEL_BIOMES.sand && WIND.kind !== "rain" && WIND.kind !== "fog") {') > 0 &&
             gameScript.indexOf('    const k = WIND.s * WIND.amp * (0.7 + 0.6 * windGust(tx + 0.5, ty + 0.5));') > 0 &&
-            gameScript.indexOf('    if (k > 0.33 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
+            gameScript.indexOf('    if (k > pbAirStreakBar() && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
             gameScript.indexOf('const PB_AIR_PETAL_CAP = 16, PB_AIR_STREAK_CAP = 14, PB_AIR_PART_LIMIT = 159;') > 0]);
 
           /* ---- SAND 7: the frame cost of the Sand layer -----------------
@@ -18631,7 +18643,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       }
     }
 
-    /* ====== Living World S4 — SAND & DARK FOREST follow-ups (slice 7b) ======
+    /* ==== Living World S4 — SAND & DARK FOREST follow-ups (slices 7b, 7c) ==
        The owner read docs/nightly/7.md and docs/nightly/6.md on Sun 20 Dec
        2026 and took every recommendation in them. This block gates the six
        changes those answers asked for. Every look choice in it is HIS, not
@@ -18644,7 +18656,19 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        and the reason is recorded in each: SAND 2's "the ripples do not turn
        with the wind" and SAND 6's "none at Wind motion Low" were both true
        claims about code the owner has now asked to change, so each asserts
-       the new truth instead, and each asserts MORE than it did before. ==== */
+       the new truth instead, and each asserts MORE than it did before.
+
+       SLICE 7c (owner, Mon 21 Dec 2026) is the second round of the same
+       conversation: he read docs/nightly/7b.md, which reported seven
+       consequences of his first round, and answered all seven. Its clauses
+       are 7c-1 to 7c-7 at the end of this block, sharing the scaffolding
+       above rather than standing up a second clock and a second restore. Four
+       clauses of the first round are UPDATED where this round moves the line
+       they pinned — 7b-1, 7b-2, 7b-5 and 7b-6 — and the reason is written
+       into each; the measurement each of them makes is kept and one of them
+       is widened. Step 5 of the slice is "no change": the ripple set and its
+       7.1554 art px pitch stand exactly as 7b-3/4 already asserts them, so it
+       adds no clause of its own rather than a tautological one. ========== */
     {
       const W = window;
       let qEpoch = null, qSeed = null, qDay0 = null, qWind = null, qPlayer = null, qRM = null, qWeather = null, qZoom = null;
@@ -18653,7 +18677,8 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         const qHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugSetDayT', 'debugWorldSeedSet', 'debugSetPlayer',
           'debugSetCam', 'debugSettingsInfo', 'setSetting', 'biomeAt', 'pbTexGen', 'pbLifeBuild', 'pbAirSpawn', 'pbTn',
           'windFrame', 'hash2', 'debugSetWeather', 'debugWeatherInfo', 'groundZ', 'heightAt', 'pbAirStep', 'pbLifeStepGull',
-          'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple', 'pbDrawAirLight', 'pbFrameStart', 'nightAlpha', 'debugSetZoom', 'arenaFloorAt'];
+          'pbLifeAdd', 'debugWorldInfo', 'pbSandRipple', 'pbDrawAirLight', 'pbFrameStart', 'nightAlpha', 'debugSetZoom', 'arenaFloorAt',
+          'pbLifeSurfZ', 'pbAirStreakBar', 'debugLifeAt', 'debugSettingsInfo'];
         const qMissing = qHooks.filter(k => typeof W[k] !== 'function');
         if (qMissing.length) {
           results.push([`Living World S4 slice 7b: the hooks exist (missing: ${qMissing.join(', ')})`, false]);
@@ -18717,7 +18742,19 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              standing in for pbLifeAdd — which also sidesteps its off-screen
              clip, so every gull in the grid is sampled at every instant and
              not just the ones the camera happens to hold. The bar is the
-             owner's: no frame-to-frame step over 0.5 logical px. */
+             owner's: no frame-to-frame step over 0.5 logical px.
+
+             UPDATED BY SLICE 7c, and the reason is the owner's. 7b.md
+             reported what his taper COST: peak lift fell from 2.800 px to
+             0.700 px and the bird descended through the back half of its own
+             flap burst. He answered with a half-sine (7b.md decision 7),
+             which is zero at BOTH ends of the burst and keeps the full
+             2.8 px in the middle of it. So the pinned expression moves and
+             the MEASUREMENT this clause makes does not: the no-snap bar of
+             0.5 px is exactly as hard as it was and is still asserted on the
+             real stepper. What the half-sine adds — the lift coming back —
+             is clause 7c-7's, measured separately so the two cannot agree
+             for the wrong reason. */
           W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
           let qGull = null;
           for (let r = 0; r < 9000 && !qGull; r++) {
@@ -18748,9 +18785,9 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               }
             } finally { W.pbLifeAdd = addWas; }
           }
-          results.push([`Living World S4 slice 7b (owner answer 9): a GULL's altitude no longer snaps — stepped over a whole 8.5 s flap cycle at 1/30 s (${altFrames} frames, ${altN} altitude samples off ${qGull ? qGull.n : 0} real gulls in one grid, captured past pbLifeAdd's own off-screen clip so every bird is sampled every instant), the largest frame-to-frame step is ${altStep < 0 ? 'n/a' : altStep.toFixed(4)} logical px against the owner's bar of 0.5, over an altitude band of ${altLo > 1e8 ? '?' : altLo.toFixed(2)} to ${altHi < -1e8 ? '?' : altHi.toFixed(2)} px. Before tonight the same measurement read 2.800 px, once every 8.5 s, because the flap's lift vanished in the one frame it stopped being a flap (7.md R1); the lift is tapered to zero at the end of the burst now, so it meets the no-flap branch instead of falling off it, and the gull's shadow stops jumping with it`,
+          results.push([`Living World S4 slice 7b (owner answer 9): a GULL's altitude no longer snaps — stepped over a whole 8.5 s flap cycle at 1/30 s (${altFrames} frames, ${altN} altitude samples off ${qGull ? qGull.n : 0} real gulls in one grid, captured past pbLifeAdd's own off-screen clip so every bird is sampled every instant), the largest frame-to-frame step is ${altStep < 0 ? 'n/a' : altStep.toFixed(4)} logical px against the owner's bar of 0.5, over an altitude band of ${altLo > 1e8 ? '?' : altLo.toFixed(2)} to ${altHi < -1e8 ? '?' : altHi.toFixed(2)} px. Before slice 7b the same measurement read 2.800 px, once every 8.5 s, because the flap's lift vanished in the one frame it stopped being a flap (7.md R1). 7b tapered the lift to zero at the end of the burst, which killed the snap and cost the lift; slice 7c replaces the taper with the owner's half-sine (7b.md decision 7), which is zero at BOTH ends of the burst, so the term still meets the no-flap branch instead of falling off it AND the bird keeps its full lift — clause 7c-7 measures that half`,
             !!qGull && altN > 0 && altFrames > 240 && altStep >= 0 && altStep <= 0.5 && altHi - altLo > 1 &&
-            gameScript.indexOf('const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? cyc * 2 * Math.max(0, 1 - cyc / 1.4) : 0);') > 0 &&
+            gameScript.indexOf('const alt = g.ph[i * 4 + 3] + 6 * Math.sin(u * 0.45 + g.ph[i * 4]) + (flap ? 2.8 * Math.sin(Math.PI * cyc / 1.4) : 0);') > 0 &&
             gameScript.indexOf('const cyc = (u + g.ph[i * 4] * 1.9 + i * 3.1) % 8.5, flap = cyc < 1.4;') > 0]);
 
           /* ---- 7b-2: a sand streak rides the ground under it ------------
@@ -18766,11 +18803,27 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
 
              Proved on the real stepper over real terrain, not on the source:
              a streak is walked across a run of tiles whose ground heights
-             actually DIFFER, and at every step its z must equal
-             groundZ(now) + the offset it was spawned with — and must really
+             actually DIFFER, and at every step its z must TRACK the datum
+             under it plus the offset it was spawned with — and must really
              move, or the clause would pass on flat ground for the wrong
-             reason. */
-          let zOff = -1, zMoves = -1, zSpan = 0, zTiles = 0, zPair = null;
+             reason.
+
+             UPDATED BY SLICE 7c, twice, and both reasons are the owner's.
+             The DATUM is pbLifeSurfZ now and not groundZ (7b.md decision 2,
+             his answer: yes, a streak over the sea should come down onto it)
+             — the same number on every tile at or above ground level, -HZ
+             over water, so the sea half of 7.md R2 closes and the land half
+             does not move by a bit. And the streak now EASES onto a new datum
+             over about 0.15 s instead of stepping onto it (decision 3), so
+             "equals the datum on every step" is no longer the right assertion
+             and would be asserting the defect. It is replaced by three that
+             are together stronger: the error from the live datum never
+             exceeds ONE height step while the ground is moving under it, the
+             error decays back to zero once it stops, and z really follows.
+             The per-frame bound the ease exists for — no step over 2 logical
+             px, at EVERY dt the main loop can pass — is clause 7c-3's, and
+             the sea half is clause 7c-2's. */
+          let zMaxErr = -1, zSettled = -1, zMoves = -1, zSpan = 0, zTiles = 0, zPair = null;
           for (let r = 0; r < 40000 && !zPair; r++) {
             const tx = 24 + (r * 37) % (NQ - 60), ty = 24 + (r * 53) % (NQ - 60);
             let lo = 1e9, hi = -1e9, seen = 0;
@@ -18785,13 +18838,14 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           if (zPair) {
             const p = { x: zPair[0] + 0.5, y: zPair[1] + 0.5, zo: 1.7, kind: 'sandstreak', ph: 3, pbAir: 1,
                         vx: 5.2, vy: 0, vz: 0, life: 1.4, maxLife: 1.4, col: '#efe4bc', size: 1 };
-            p.z = W.groundZ(p.x, p.y) + p.zo;
-            zOff = 0; zMoves = 0;
+            p.z = W.pbLifeSurfZ(p.x, p.y) + p.zo;
+            zMaxErr = 0; zMoves = 0;
             let zPrev = p.z, zLo = p.z, zHi = p.z;
             const seenT = new Set();
             for (let i = 0; i < 60; i++) {
               W.pbAirStep(p, 1 / 30, 1e6 + i * (1000 / 30));
-              if (Math.abs(p.z - (W.groundZ(p.x, p.y) + p.zo)) > 1e-9) zOff++;
+              const er = Math.abs(p.z - (W.pbLifeSurfZ(p.x, p.y) + p.zo));
+              if (er > zMaxErr) zMaxErr = er;
               if (p.z !== zPrev) zMoves++;
               zPrev = p.z;
               if (p.z < zLo) zLo = p.z;
@@ -18800,6 +18854,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             }
             zSpan = zHi - zLo;
             zTiles = seenT.size;
+            /* and it SETTLES: parked on one tile, the ease has to take the
+               error back to zero rather than leave a standing offset */
+            p.vx = 0; p.vy = 0;
+            for (let i = 0; i < 40; i++) W.pbAirStep(p, 1 / 30, 2e6 + i * (1000 / 30));
+            zSettled = Math.abs(p.z - (W.pbLifeSurfZ(p.x, p.y) + p.zo));
           }
           /* And the SPAWN, through the real pbAirSpawn rather than a particle
              this gate built itself: a streak has to START on the ground too,
@@ -18822,19 +18881,20 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                 for (const zz of (W.debugPbAirInfo().streakZ || [])) {
                   if (zSpawnN >= 40) break;
                   zSpawnN++;
-                  if (!(zz.zo >= 0.6 && zz.zo <= 2.8) || Math.abs(zz.dz - zz.zo) > 1e-6) zSpawnBad++;
+                  if (!(zz.zo >= 0.6 && zz.zo <= 2.8) || Math.abs(zz.dz - zz.zo) > 1e-6 || zz.water) zSpawnBad++;
                   if (zSpawnOff.length < 3) zSpawnOff.push(+zz.dz.toFixed(3));
                 }
               }
               W.Date.now = nowWasQ;
             }
           }
-          results.push([`Living World S4 slice 7b (owner answer 9): a sand STREAK rides the ground under it — walked for 60 real pbAirStep frames at 5.2 tiles a second across ${zTiles} tiles whose ground really steps (a ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px span of groundZ at tile ${zPair ? zPair[0] + ',' + zPair[1] : '?'}), its z equalled groundZ at its CURRENT tile plus the offset it was spawned with on every single step (${zOff} off), and really followed the ground rather than sitting still (${zMoves} of 60 steps moved it, over a ${zSpan.toFixed(0)} px band). Before tonight z was absolute and pbAirStep advanced x and y and nothing else, so a streak that left the beach — which most of them do, 3-8 tiles of travel off a ribbon at most five wide — floated about 16 px over the sea or was drawn about 14 px inside the slope it crossed (7.md R2). And it is BORN on the ground too, through the real spawner and not a particle this gate built, and on a beach tile that stands ABOVE ground level (${sUpQ ? sUpQ[0] + ',' + sUpQ[1] : '?'}, height ${sUpQ ? sUpQ[2] : '?'}) — which is the half that matters, because on a tile at height 0 an absolute spawn z and a ground-relative one are the same number and a flat beach cannot tell them apart: ${zSpawnN} streaks raised by pbAirSpawn there all carry an offset in the spawn range 0.6-2.8 above groundZ at their own tile (${zSpawnBad} off; the first few measured ${zSpawnOff.join(', ')} px above the ground). The spawn offset is unchanged; only the datum under it moves`,
-            !!zPair && zOff === 0 && zMoves > 0 && zTiles > 1 && zSpan >= 16 &&
+          results.push([`Living World S4 slice 7b (owner answer 9): a sand STREAK rides the ground under it — walked for 60 real pbAirStep frames at 5.2 tiles a second across ${zTiles} tiles whose ground really steps (a ${zPair ? (zPair[3] - zPair[2]).toFixed(0) : '?'} px span of ground at tile ${zPair ? zPair[0] + ',' + zPair[1] : '?'}), its z stayed within ${zMaxErr < 0 ? '?' : zMaxErr.toFixed(3)} px of the datum at its CURRENT tile plus the offset it was spawned with — under the one 16 px height step that is all the ground ever moves under it in a frame — and then settled back onto that datum to ${zSettled < 0 ? '?' : zSettled.toFixed(4)} px once it stopped crossing tiles (slice 7c step 3 eases onto a new datum over about 0.15 s instead of stepping onto it, so the error is a transient and not an offset), and it really followed the ground rather than sitting still (${zMoves} of 60 steps moved it, over a ${zSpan.toFixed(0)} px band). Before tonight z was absolute and pbAirStep advanced x and y and nothing else, so a streak that left the beach — which most of them do, 3-8 tiles of travel off a ribbon at most five wide — floated about 16 px over the sea or was drawn about 14 px inside the slope it crossed (7.md R2). And it is BORN on the ground too, through the real spawner and not a particle this gate built, and on a beach tile that stands ABOVE ground level (${sUpQ ? sUpQ[0] + ',' + sUpQ[1] : '?'}, height ${sUpQ ? sUpQ[2] : '?'}) — which is the half that matters, because on a tile at height 0 an absolute spawn z and a ground-relative one are the same number and a flat beach cannot tell them apart: ${zSpawnN} streaks raised by pbAirSpawn there all carry an offset in the spawn range 0.6-2.8 above groundZ at their own tile (${zSpawnBad} off; the first few measured ${zSpawnOff.join(', ')} px above the ground). The spawn offset is unchanged; only the datum under it moves`,
+            !!zPair && zMaxErr >= 0 && zMaxErr <= 16 && zSettled >= 0 && zSettled < 0.05 && zMoves > 0 && zTiles > 1 && zSpan >= 16 &&
             !!sUpQ && sUpQ[2] > 0 && zSpawnN > 0 && zSpawnBad === 0 &&
-            gameScript.indexOf('    p.z = groundZ(p.x, p.y) + (p.zo || 0);') > 0 &&
+            gameScript.indexOf('    const zT = pbLifeSurfZ(p.x, p.y) + (p.zo || 0), zD = zT - p.z;') > 0 &&
             gameScript.indexOf('const sx0 = tx + Math.random(), sy0 = ty + Math.random(), szo = 0.6 + Math.random() * 2.2;') > 0 &&
-            gameScript.indexOf('particles.push({ x: sx0, y: sy0, z: groundZ(sx0, sy0) + szo, zo: szo,') > 0]);
+            gameScript.indexOf('particles.push({ x: sx0, y: sy0, z: pbLifeSurfZ(sx0, sy0) + szo, zo: szo,') > 0 &&
+            gameScript.indexOf('function pbLifeSurfZ(x, y) { const tx = Math.floor(x), ty = Math.floor(y); return heightAt(tx, ty) < 0 ? -HZ : heightAt(tx, ty) * HZ; }') > 0]);
 
           /* ---- 7b-3/4: the ripple pitch, and a direction per world ------
              Owner answers 7 and 8. The weave the owner saw was arithmetic:
@@ -18927,7 +18987,27 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              each Wind motion setting, swept over a whole cycle. At Low the
              ceiling has to clear the bar, at Off it has to be zero, and the
              bar has to sit below Low's ceiling with real margin rather than
-             grazing it. */
+             grazing it.
+
+             UPDATED BY SLICE 7c, and the reason is the owner's. 7b.md's first
+             headline was that his flat 0.33 moved the DESKTOP as well as the
+             phone, because one bar served both: at Full the sweep went from
+             182 streaks on 13 of 24 instants to 325 on 24 of 24. He answered
+             that the bar should SCALE with WIND.amp — 0.42 at Full, 0.33 at
+             Low, linear between (7b.md decision 1). So the bar is no longer a
+             literal this clause can quote, and it is not quoted: it is read
+             off the code through pbAirStreakBar at each setting, and both of
+             the owner's endpoints are checked against the two constants the
+             code really carries. Every assertion 7b made here is kept and
+             each is now made against the bar that applies at ITS OWN
+             amplitude, which is strictly harder than one bar for all three:
+             Low must clear the Low bar with margin, and FULL is checked as
+             well, where before it rode under a bar meant for the phone.
+             Linearity between the two is asserted on the interpolation the
+             code carries rather than measured, because there is no Wind
+             motion setting between Low and Full to measure it at — and a
+             clause that reached past the settings to set WIND.amp by hand
+             would be measuring a state the game cannot be in. */
           let kFull = 0, kLow = 0, kOff = 0, sLoHi = 0, sLoLo = 9;
           for (let step = 0; step < 24; step++) {
             const T = 1e9 + step * 10000;
@@ -18940,12 +19020,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             if (kAt(0.5) > kLow) kLow = kAt(0.5);
             if (kAt(0) > kOff) kOff = kAt(0);
           }
-          const BAR = 0.33;
-          results.push([`Living World S4 slice 7b (owner answer 6): blowing sand reaches the PHONE — the spawner's bar is ${BAR} now against the 0.42 slice 7 measured, and over a whole 232-second cycle of the wind's own breath in a clear sky (24 instants, WIND.s from ${sLoLo.toFixed(4)} to ${sLoHi.toFixed(4)}, the multiplier topping out at 1 because 0.82 + 0.18 = 1.00) the ceiling of k is ${kFull.toFixed(4)} at Wind motion Full, ${kLow.toFixed(4)} at Low — the phone default, which now clears the bar by ${(kLow - BAR).toFixed(4)}, where against 0.42 it fell short by ${(0.42 - kLow).toFixed(4)} — and ${kOff.toFixed(4)} at Off, which is structurally zero rather than merely small, since WIND.amp is 0 there and pbAirSpawn returns on that line before it ever reaches the bar. A beach has no escape hatch to fall back on: weatherTypeFor hands B.SAND "clear" on every roll, so the clear sky measured here is the only sky this biome ever has`,
+          const barC = W.debugPbAirInfo().PB_AIR_STREAK_BAR;
+          const barAt = (mode) => { const wWas = W.debugSettingsInfo().SETTINGS.wind; W.setSetting('wind', mode); W.windFrame(1e9, 'clear'); const b = W.pbAirStreakBar(); W.setSetting('wind', wWas); return b; };
+          const barFull = barAt('full'), barLow = barAt('low');
+          const BAR = barLow;
+          results.push([`Living World S4 slice 7b (owner answer 6): blowing sand reaches the PHONE and the DESKTOP keeps its own bar — the spawner's bar SCALES with WIND.amp since slice 7c (the owner's decision 1): ${barLow} at Wind motion Low, against the 0.42 slice 7 measured and the flat 0.33 slice 7b put there for every setting at once, and ${barFull} at Full, which is slice 7's own number back again, and over a whole 232-second cycle of the wind's own breath in a clear sky (24 instants, WIND.s from ${sLoLo.toFixed(4)} to ${sLoHi.toFixed(4)}, the multiplier topping out at 1 because 0.82 + 0.18 = 1.00) the ceiling of k is ${kFull.toFixed(4)} at Wind motion Full, ${kLow.toFixed(4)} at Low — the phone default, which now clears the bar by ${(kLow - BAR).toFixed(4)}, where against 0.42 it fell short by ${(0.42 - kLow).toFixed(4)} — and ${kOff.toFixed(4)} at Off, which is structurally zero rather than merely small, since WIND.amp is 0 there and pbAirSpawn returns on that line before it ever reaches the bar. A beach has no escape hatch to fall back on: weatherTypeFor hands B.SAND "clear" on every roll, so the clear sky measured here is the only sky this biome ever has`,
             Math.abs(sLoHi - 0.55) < 0.01 && sLoLo > 0.34 && sLoLo < 0.36 &&
             kLow > BAR && kLow - BAR > 0.02 && kOff === 0 && kFull > kLow &&
-            0.42 > kLow &&
-            gameScript.indexOf('    if (k > 0.33 && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
+            kFull > barFull && barFull > kLow &&
+            Math.abs(barLow - 0.33) < 1e-12 && Math.abs(barFull - 0.42) < 1e-12 &&
+            !!barC && Math.abs(barC.low - 0.33) < 1e-12 && Math.abs(barC.full - 0.42) < 1e-12 &&
+            gameScript.indexOf('  return L + (F - L) * (WIND.amp - WIND_AMP.low) / (WIND_AMP.full - WIND_AMP.low);') > 0 &&
+            gameScript.indexOf('    if (k > pbAirStreakBar() && Math.random() < 0.45 && pbAirCount("sandstreak") < PB_AIR_STREAK_CAP && !arenaFloorAt(tx, ty, b)) {') > 0 &&
             gameScript.indexOf('  if (!WIND.amp || particles.length > PB_AIR_PART_LIMIT || inInterior()) return;') > 0 &&
             gameScript.indexOf('const WIND_AMP = { full: 1, low: 0.5, off: 0 };') > 0]);
 
@@ -18983,7 +19069,23 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              vanish. At Full they differ, or the comparison would be proving
              nothing. And Reduce motion still freezes it exactly as it did
              before tonight, which is the parity half: this change adds a
-             condition, it does not move the old one. */
+             condition, it does not move the old one.
+
+             UPDATED BY SLICE 7c, and the reason is the owner's. 7b froze the
+             mist by pinning every cell's age at CYC * 0.5 — the shape the
+             Reduce-motion branch already had — and 7b.md reported what that
+             cost: env is 1.0 in EVERY cell at that phase where phase-staggered
+             cells average 2/pi = 0.637, so switching to Off made the Dark
+             Forest about 1.6x foggier and perfectly uniform, and every bank
+             re-rolled its position on the way in. He answered that Off should
+             freeze each cell at its OWN current phase instead (decision 4).
+             So the three pinned lines move and all three claims this clause
+             makes are kept exactly: Off is still frozen, Full still moves,
+             and Reduce motion is still frozen at its own CYC * 0.5 pin —
+             which is the half that proves 7c did not take accessibility
+             behaviour with it. What the new freeze point adds — that nothing
+             thickens and nothing jumps when the setting is toggled — is
+             clause 7c-4's. */
           let kq = null;
           for (let r = 0; r < 9000; r++) {
             const tx = 60 + (r * 71) % (NQ - 120), ty = 60 + (r * 131) % (NQ - 120);
@@ -19047,9 +19149,10 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             mOffA.ell === mOffA.mist * 4 && mOffB.ell === mOffB.mist * 4 &&
             mOffA.shafts === 0 && mOffA.na >= 0.6 &&
             Math.abs(mOffA.dayT - mOffB.dayT) < 1e-6 &&
-            gameScript.indexOf('const frz = still || !WIND.amp;') > 0 &&
-            gameScript.indexOf('const spd = frz ? 0 : 0.05 + 0.09 * WIND.s * WIND.amp;') > 0 &&
-            gameScript.indexOf('const age = frz ? CYC * 0.5 : (tS + cell.ph) % CYC, k = frz ? 0 : Math.floor((tS + cell.ph) / CYC) & 255;') > 0 &&
+            gameScript.indexOf('const frzRM = still, frzW = !still && !WIND.amp, frz = frzRM || frzW;') > 0 &&
+            gameScript.indexOf('const spd = frzW ? pbAirMistFrz.spd : frz ? 0 : spdLive;') > 0 &&
+            gameScript.indexOf('const age = frzRM ? CYC * 0.5 : (tF + cell.ph) % CYC, k = frzRM ? 0 : Math.floor((tF + cell.ph) / CYC) & 255;') > 0 &&
+            gameScript.indexOf('if (!frz) { pbAirMistFrz.t = tS; pbAirMistFrz.spd = spdLive; }') > 0 &&
             /* The three the same answer leaves alone, pinned so a later night
                cannot quietly freeze them too. UPDATED BY THE COAST SLICE: the
                tide's own line moved — the swash is read through pbAirTide now,
@@ -19063,8 +19166,351 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('const wet = still ? 0 : pbAirWet(th);') > 0 &&
             !/WIND\.amp|WIND\.s\b|SETTINGS\.wind/.test(qSrcTide) &&
             gameScript.indexOf('function pbAirTideTh(tx, ty, lag) { return 6.2832 * WIND.tS / PB_AIR_TIDE_S + (tx + ty) * PB_AIR_TIDE_SLOPE - (lag || 0); }') > 0]);
+
+          /* ======== SLICE 7c — the owner's answers to 7b.md's seven ========
+             Owner, Mon 21 Dec 2026. Every number and every mechanism below is
+             his; nothing in this round was designed by the night. The clauses
+             share this block's clock, seed, weather, zoom and restore rather
+             than standing up a second set. Step 5 of the slice is "no change"
+             — the four crest orientations and the 7.1554 art px pitch stand —
+             so it has no clause here; 7b-3/4 above already asserts both, and
+             a clause that re-asserted them would be counting the same gate
+             twice. ============================================================ */
+
+          /* ---- 7c-1: the blowing-sand bar scales with the wind ----------
+             7b.md decision 1. The bar was flat, so lowering it for the phone
+             raised the desktop with it: at Wind motion Full the 24-instant
+             sweep went from 182 streaks on 13 of 24 instants (slice 7) to 325
+             on 24 of 24 (slice 7b) — not more sand at once, the cap of 14 held
+             either way, but sand blowing ALL the time instead of about half
+             the wind's breath. The owner's answer is a bar that scales with
+             WIND.amp: 0.42 at Full, 0.33 at Low, linear between.
+
+             This clause is the one that has to show BOTH tables at once, so
+             it runs the same sweep slice 7 and slice 7b each ran — 24 instants
+             ten seconds apart over the wind's own 232 s cycle, 300 spawner
+             calls at each, from an emptied particle array — at Full and at
+             Low, and checks each against the number that slice's report
+             recorded. The instant COUNT is the assertion and the streak total
+             is reported with a band round it: with 300 calls over 81 tiles,
+             whether an instant raises any streak at all is settled by whether
+             k clears the bar anywhere, while how many it raises is a draw on
+             Math.random and moves run to run. */
+          let cFull = null, cLow = null, cOff = null;
+          if (scellQ) {
+            const cSweep = (mode) => {
+              W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: false, sand: true, coast: false } });
+              W.setSetting('wind', mode);
+              let tot = 0, hits = 0, peak = 0, over = 0;
+              for (let step = 0; step < 24; step++) {
+                const T = 1e9 + step * 10000;
+                W.Date.now = () => T;
+                try { W.debugLifeAt(scellQ[0], scellQ[1], 0, false); } catch (e) { /* emptied below or reported */ }
+                W.debugSetPlayer({ x: scellQ[0], y: scellQ[1] }); W.debugSetCam(scellQ[0], scellQ[1]);
+                W.windFrame(T, 'clear');
+                const b0 = W.debugPbAirInfo().streakSpawns;
+                for (let i = 0; i < 300; i++) {
+                  W.pbAirSpawn(scellQ[0] + (i % 9) - 4, scellQ[1] + ((i / 9) | 0) % 9 - 4, BQ.SAND, false);
+                  const live = W.debugPbAirInfo().sandStreaks;
+                  if (live > peak) peak = live;
+                  if (live > W.debugPbAirInfo().caps.sandStreaks) over++;
+                }
+                const sp = W.debugPbAirInfo().streakSpawns - b0;
+                tot += sp; if (sp > 0) hits++;
+              }
+              return { tot, hits, peak, over };
+            };
+            qDay0 = qDay0 === null ? W.debugSetDayT(0.25) : (W.debugSetDayT(0.25), qDay0);
+            cFull = cSweep('full');
+            cLow = cSweep('low');
+            cOff = cSweep('off');
+          }
+          results.push([`Living World S4 slice 7c (owner decision 1): the blowing-sand bar SCALES with the wind, so the phone keeps what slice 7b gave it and the DESKTOP goes back to what slice 7 measured — swept exactly as slice 7 and slice 7b swept it (24 instants ten seconds apart over the wind's own 232-second breath, 300 spawner calls each, clear sky, midday, the particle array emptied before every instant), Wind motion FULL raises ${cFull ? cFull.tot : '?'} streaks on ${cFull ? cFull.hits : '?'} of the 24 instants against slice 7's 182 on 13 of 24 — where slice 7b's flat 0.33 made it 325 on 24 of 24, sand blowing every instant of the cycle — and Wind motion LOW raises ${cLow ? cLow.tot : '?'} on ${cLow ? cLow.hits : '?'} of 24 against slice 7b's 36 on 3 of 24, which is the phone's own gain and is kept; Off still raises none at all (${cOff ? cOff.tot : '?'}), and neither setting ever passes the cap of 14 (${cFull ? cFull.peak : '?'} and ${cLow ? cLow.peak : '?'} alive at the peak, ${cFull ? cFull.over : '?'} and ${cLow ? cLow.over : '?'} over). The bar itself is 0.42 at Full and 0.33 at Low and linear in WIND.amp between them — clause 7b-5 above checks that arithmetic against the two constants the code carries`,
+            !!scellQ && !!cFull && !!cLow && !!cOff &&
+            cFull.hits === 13 && cFull.tot > 120 && cFull.tot < 260 &&
+            cLow.hits === 3 && cLow.tot > 12 && cLow.tot < 70 &&
+            cOff.tot === 0 && cOff.hits === 0 &&
+            cFull.over === 0 && cLow.over === 0 && cFull.peak <= 14 && cLow.peak <= 14 &&
+            cFull.hits > cLow.hits && cFull.tot > cLow.tot]);
+
+          /* ---- 7c-2: a streak over the sea comes down onto it -----------
+             7b.md decision 2, the owner's answer: yes. 7b's datum was groundZ,
+             which is max(0, heightAt) * HZ — it reads ZERO over water, where
+             this module's own water datum is pbLifeSurfZ's -HZ, so a streak
+             that blew out over the sea went on floating about 16 px above it
+             exactly as it did before slice 7b. The datum is pbLifeSurfZ now,
+             which is the SAME number as groundZ on every tile at or above
+             ground level and -HZ over water: one call covers both halves of
+             7.md R2 and the land half does not move by a bit.
+
+             Measured on the real stepper over real water, and the clause
+             proves the gap it is closing rather than asserting it: at the same
+             water tile it reads BOTH datums, shows groundZ there is 0 and
+             pbLifeSurfZ is -HZ, and then shows the streak settling onto the
+             second one. The land half is proved in the same walk by 7b-2
+             above, which now reads pbLifeSurfZ too and whose numbers did not
+             move when it did. */
+          let wTile = null, wG = null, wS = null, wZ = null, wErr = -1, wLand = -1;
+          for (let r = 0; r < 200000 && !wTile; r++) {
+            const tx = 12 + (r * 37) % (NQ - 24), ty = 12 + (r * 53) % (NQ - 24);
+            if (W.heightAt(tx, ty) < 0) wTile = [tx, ty, W.heightAt(tx, ty)];
+          }
+          if (wTile) {
+            wG = W.groundZ(wTile[0] + 0.5, wTile[1] + 0.5);
+            wS = W.pbLifeSurfZ(wTile[0] + 0.5, wTile[1] + 0.5);
+            const p = { x: wTile[0] + 0.5, y: wTile[1] + 0.5, zo: 1.7, kind: 'sandstreak', ph: 3, pbAir: 1,
+                        vx: 0, vy: 0, vz: 0, life: 1.4, maxLife: 1.4, col: '#efe4bc', size: 1 };
+            p.z = 0 + p.zo;                                  // where slice 7b's groundZ datum left it: 16 px over the sea
+            wLand = p.z;
+            for (let i = 0; i < 80; i++) W.pbAirStep(p, 1 / 30, 3e6 + i * (1000 / 30));
+            wZ = p.z;
+            wErr = Math.abs(wZ - (wS + p.zo));
+          }
+          results.push([`Living World S4 slice 7c (owner decision 2): a sand streak over the SEA comes down onto the water — at a real water tile (${wTile ? wTile[0] + ',' + wTile[1] : '?'}, height ${wTile ? wTile[2] : '?'}) the two datums really do disagree, groundZ reading ${wG === null ? '?' : wG.toFixed(1)} px and this module's own pbLifeSurfZ reading ${wS === null ? '?' : wS.toFixed(1)} px, which is the ${wS === null ? '?' : (-wS).toFixed(0)} px gap slice 7b left open and reported (7b.md decision 2); a streak starting where 7b's groundZ datum put it, ${wLand < 0 ? '?' : wLand.toFixed(1)} px up, settles onto ${wZ === null ? '?' : wZ.toFixed(3)} px — its spawn offset above the WATER — to within ${wErr < 0 ? '?' : wErr.toFixed(4)} px. The land half of 7.md R2 is unchanged to the bit, because pbLifeSurfZ and groundZ are the same number on every tile at or above ground level, and clause 7b-2 above walks that half on stepping ground and still measures what it measured`,
+            !!wTile && wTile[2] < 0 && wG === 0 && wS !== null && wS < 0 && Math.abs(wS + 16) < 1e-9 &&
+            wZ !== null && wErr >= 0 && wErr < 0.05 && wZ < 0 &&
+            gameScript.indexOf('    const zT = pbLifeSurfZ(p.x, p.y) + (p.zo || 0), zD = zT - p.z;') > 0 &&
+            gameScript.indexOf('function groundZ(wx, wy) {') > 0]);
+
+          /* ---- 7c-3: and it never steps more than the owner's 2 px ------
+             7b.md decision 3. The datum is a step function of the whole tile,
+             so 7b's direct assignment moved z by HZ = 16 logical px in the one
+             frame a streak crossed a height boundary — which it does several
+             times in a 0.7-1.4 s life at 3.7-5.9 tiles a second. The owner
+             asked for an ease of about 0.15 s and for no frame-to-frame step
+             over 2 logical px.
+
+             Those two are not the same requirement and the code carries both,
+             which is the thing this clause exists to prove. An 0.15 s ease
+             ALONE cannot promise the 2 px bound: the main loop clamps dt at
+             0.05 s, and a 16 px gap eased at that dt moves 5.33 px in one
+             frame. So the ease also carries a hard per-frame ceiling,
+             PB_AIR_STREAK_ZSTEP, and the bound therefore holds at EVERY dt
+             the loop can hand pbAirStep rather than only at the rate a
+             harness happens to sample. The clause measures at three: the
+             60 fps the game aims at, the 30 fps the 7b clauses sample at, and
+             the 20 fps the loop's own clamp is — and it reads that clamp off
+             the game rather than trusting it, because the clamp is what makes
+             the worst case a worst case. */
+          let dtRows = [], dtWorst = -1, dtSettle = -1;
+          if (zPair) {
+            for (const DT of [1 / 60, 1 / 30, 0.05]) {
+              const p = { x: zPair[0] + 0.5, y: zPair[1] + 0.5, zo: 1.7, kind: 'sandstreak', ph: 3, pbAir: 1,
+                          vx: 5.2, vy: 0, vz: 0, life: 1.4, maxLife: 1.4, col: '#efe4bc', size: 1 };
+              p.z = W.pbLifeSurfZ(p.x, p.y) + p.zo;
+              let worst = 0, prev = p.z;
+              for (let i = 0; i < Math.ceil(4 / DT); i++) {
+                W.pbAirStep(p, DT, 4e6 + i * DT * 1000);
+                const d = Math.abs(p.z - prev);
+                if (d > worst) worst = d;
+                prev = p.z;
+              }
+              dtRows.push(`${(1 / DT).toFixed(0)} fps: ${worst.toFixed(3)} px`);
+              if (worst > dtWorst) dtWorst = worst;
+            }
+            /* how long the ease really takes to swallow a whole height step,
+               at the rate the game aims at — reported, since "about 0.15 s"
+               and a 1.6 px ceiling cannot both be exact on a 16 px jump */
+            const q = { x: zPair[0] + 0.5, y: zPair[1] + 0.5, zo: 1.7, kind: 'sandstreak', ph: 3, pbAir: 1,
+                        vx: 0, vy: 0, vz: 0, life: 1.4, maxLife: 1.4, col: '#efe4bc', size: 1 };
+            q.z = W.pbLifeSurfZ(q.x, q.y) + q.zo + 16;
+            for (let i = 0; i < 600; i++) {
+              W.pbAirStep(q, 1 / 60, 5e6 + i * (1000 / 60));
+              if (Math.abs(q.z - (W.pbLifeSurfZ(q.x, q.y) + q.zo)) < 1) { dtSettle = (i + 1) / 60; break; }
+            }
+          }
+          const zTau = W.debugPbAirInfo().PB_AIR_STREAK_ZTAU, zCeil = W.debugPbAirInfo().PB_AIR_STREAK_ZSTEP;
+          results.push([`Living World S4 slice 7c (owner decision 3): a sand streak's altitude never steps more than the owner's 2 logical px — walked across the same stepping ground as clause 7b-2 at three frame rates, the largest frame-to-frame z move is ${dtRows.join(', ')}, worst of all three ${dtWorst < 0 ? '?' : dtWorst.toFixed(3)} px against the bar of 2, where slice 7b's direct assignment moved it a whole HZ = 16 px in one frame every time the streak crossed a height boundary (7b.md decision 3). It holds at EVERY dt the main loop can pass, not just at the rate this gate samples: the ease is ${zTau} s (the owner's number) and it carries a hard per-frame ceiling of ${zCeil} px as well, because an 0.15 s ease on its own cannot promise 2 px at the loop's own dt clamp of 0.05 s — 16 px eased at that dt is 5.33 px in one frame. What the ceiling costs, reported and not hidden: a whole 16 px height step takes ${dtSettle < 0 ? '?' : dtSettle.toFixed(3)} s to come within 1 px at 60 fps rather than the 0.15 s the ease alone would suggest, because the first frames of a big step are ceiling-bound and only the tail is the exponential`,
+            !!zPair && dtRows.length === 3 && dtWorst >= 0 && dtWorst < 2 && dtWorst > 0 &&
+            dtSettle > 0 && dtSettle < 1 &&
+            zTau === 0.15 && zCeil > 0 && zCeil < 2 &&
+            gameScript.indexOf('      let mv = zD * Math.min(1, dt / PB_AIR_STREAK_ZTAU);') > 0 &&
+            gameScript.indexOf('      if (mv > PB_AIR_STREAK_ZSTEP) mv = PB_AIR_STREAK_ZSTEP;') > 0 &&
+            gameScript.indexOf('      else if (mv < -PB_AIR_STREAK_ZSTEP) mv = -PB_AIR_STREAK_ZSTEP;') > 0 &&
+            /* the clamp that makes 0.05 s the worst case, read off the game */
+            gameScript.indexOf('const dt = Math.min((t - lastT) / 1000, 0.05);') > 0]);
+
+          /* ---- 7c-4: the mist freezes where it IS -----------------------
+             7b.md decision 4. 7b froze the mist by pinning every cell's age at
+             CYC * 0.5 — the shape the Reduce-motion branch already had. At
+             that phase env is sin(pi/2) = 1.0 in EVERY cell at once, where
+             across phase-staggered cells at Full it averages 2/pi = 0.637, so
+             switching Wind motion to Off made the Dark Forest about 1.6x
+             foggier and perfectly uniform, and every bank re-rolled its
+             position on the way in. Reduce motion is an accessibility setting
+             and Wind motion is a look setting, and the owner answered that
+             they should not look the same: Off freezes each cell at its OWN
+             current phase.
+
+             Measured by DRAWING, at one instant, which is the only way to see
+             a toggle: the same frame is drawn at Full and then at Off with the
+             world clock pinned to the same millisecond, and every ellipse the
+             pass lays down is captured with its centre and its radii, plus the
+             mist's own drawn alpha, which is what "thicker" means. Three
+             claims, and the third is what makes the first two mean something.
+             Toggling to Off changes NOTHING at that instant — same alpha, same
+             puffs, the same ellipses in the same places, which is a stronger
+             statement than the owner's own "within 5%". It then STAYS still: a
+             frame a whole world-day later places every ellipse identically.
+             And Reduce motion, which keeps 7b's pin by instruction, really is
+             the thicker one — so the clause proves the density jump it removed
+             rather than claiming it, and proves 7c did not take accessibility
+             behaviour along with it. */
+          let fFull = null, fOff = null, fOffLater = null, fRm = null;
+          if (kq) {
+            W.debugSetPb({ biomes: { plains: false, meadow: false, forest: false, darkforest: true, sand: false, coast: false } });
+            const VQ2 = W.debugSetZoom(1.6);
+            const VW2 = (VQ2 && VQ2.viewW) || 1280, VH2 = (VQ2 && VQ2.viewH) || 720;
+            const T2 = 2e9;
+            W.Date.now = () => T2;
+            W.debugSetDayT(0.75);
+            const drawAt = (T, mode, rm) => {
+              W.setSetting('wind', mode);
+              W.setSetting('reduceMotion', !!rm);
+              W.Date.now = () => T;
+              W.debugSetPlayer({ x: kq[0], y: kq[1] }); W.debugSetCam(kq[0], kq[1]);
+              W.windFrame(T, 'clear');
+              W.pbFrameStart(T);
+              ellipseXYTrace = [];
+              try { W.pbDrawAirLight(kq[0] - 24, kq[0] + 24, kq[1] - 24, kq[1] + 24, T, VW2, VH2); } catch (e) { /* the nulls below report it */ }
+              const tr = ellipseXYTrace || [];
+              ellipseXYTrace = null;
+              const A = W.debugPbAirInfo();
+              return { mist: A.mistPuffs, alpha: A.mistAlpha, frz: A.mistFrz,
+                       sig: tr.map(a => a.map(q => (+q).toFixed(3)).join(',')).sort().join(';'), ell: tr.length };
+            };
+            fFull = drawAt(T2, 'full', false);
+            fOff = drawAt(T2, 'off', false);
+            fOffLater = drawAt(T2 + 600000, 'off', false);
+            fRm = drawAt(T2, 'full', true);
+            W.setSetting('reduceMotion', false);
+          }
+          const dAlpha = (fFull && fOff && fFull.alpha > 0) ? Math.abs(fOff.alpha - fFull.alpha) / fFull.alpha : -1;
+          const rmRatio = (fOff && fRm && fOff.mist > 0 && fRm.mist > 0) ? (fRm.alpha / fRm.mist) / (fOff.alpha / fOff.mist) : -1;
+          results.push([`Living World S4 slice 7c (owner decision 4): the Dark Forest's mist freezes WHERE IT IS — the same frame drawn at the densest Dark Forest window on the seed (${kq ? kq[0] + ',' + kq[1] : '?'}) with the world clock pinned to one millisecond, first at Wind motion Full and then at Off: ${fFull ? fFull.mist : '?'} puffs and total drawn alpha ${fFull ? fFull.alpha.toFixed(4) : '?'} become ${fOff ? fOff.mist : '?'} puffs and ${fOff ? fOff.alpha.toFixed(4) : '?'} — a density change of ${dAlpha < 0 ? '?' : (dAlpha * 100).toFixed(2)}% against the owner's bar of 5%, and in fact all ${fOff ? fOff.ell : '?'} ellipses land in exactly the same places (${!!fFull && !!fOff && fFull.sig === fOff.sig}), so toggling the setting at an instant changes nothing at all rather than merely little. It then STAYS still: a frame one whole world-day later (600 s, the same dayT, 6.25 of the mist's own 96-second bank cycles) places every ellipse identically again (${!!fOff && !!fOffLater && fOff.sig === fOffLater.sig}). And REDUCE MOTION, which keeps slice 7b's CYC * 0.5 pin by instruction because it is an accessibility setting and not a look setting, really is the thicker one — ${fRm ? fRm.alpha.toFixed(4) : '?'} of alpha over ${fRm ? fRm.mist : '?'} puffs, ${rmRatio < 0 ? '?' : rmRatio.toFixed(2)}x the alpha per puff — which is the 1.6x uniform fog slice 7b reported and this round takes off the Wind-motion path (7b.md decision 4). The frozen clock and drift the Off branch reads are the last moving frame's, ${fOff && fOff.frz ? 'tS ' + fOff.frz.t.toFixed(1) + ' and ' + fOff.frz.spd.toFixed(4) + ' tiles a second' : '?'}: the drift is frozen WITH the clock and not merely zeroed, because dr is (u - 0.5) * CYC * spd and zeroing spd alone would snap every bank back to its undrifted birthplace, which is "moves" by another name`,
+            !!kq && !!fFull && !!fOff && !!fOffLater && !!fRm &&
+            fFull.mist > 0 && fOff.mist > 0 && fRm.mist > 0 &&
+            fFull.ell === fFull.mist * 4 && fOff.ell === fOff.mist * 4 &&
+            dAlpha >= 0 && dAlpha <= 0.05 &&
+            fFull.sig === fOff.sig && fOff.sig === fOffLater.sig &&
+            fOff.sig !== fRm.sig && rmRatio > 1.2 &&
+            !!fOff.frz && fOff.frz.spd > 0 &&
+            gameScript.indexOf('const pbAirMistFrz = { t: 0, spd: 0 };') > 0 &&
+            gameScript.indexOf('      const tF = frzW ? pbAirMistFrz.t : tS;') > 0]);
+
+          /* ---- 7c-6: the ripple direction, with no cos/sin in it --------
+             7b.md decision 6, which the fresh-context review raised and the
+             owner answered. pbSandRipple used to pick its vector by an argmax
+             over Math.cos and Math.sin, and ECMA-262 leaves both
+             implementation-approximated: a seed whose base angle landed within
+             an ulp of one of the four decision boundaries could in principle
+             resolve differently on two engines, and then EVERY ripple on EVERY
+             beach in that world would differ between those two clients.
+             Vanishingly unlikely per seed; total when it happens.
+
+             It is integer bucketing of the same base-angle hash now. The eight
+             numbers in PB_SAND_RIP_B are the h-values at which the OLD argmax
+             changed its answer, and this clause does not take that on trust:
+             it re-derives the argmax here, from cos and sin, over a fine sweep
+             of h, and checks that the bucketing agrees with it at every
+             sample. That is the one place a gate SHOULD use the function the
+             game stopped using — the claim being made is precisely "the new
+             pick equals the old one", and it is the reason the owner's change
+             costs no beach anything: he was told it would change which vector
+             a seed picks, and measured against the real argmax it does not.
+             Determinism over eight seeds and tiling for all eight candidates
+             are 7b-3/4's assertions and are re-made here against the new
+             mechanism rather than inherited. */
+          const rb = W.debugPbInfo().PB_SAND_RIP_B, rv = W.debugPbInfo().PB_SAND_RIP_V, rd = W.debugPbInfo().PB_SAND_RIP_D;
+          const oldArgmax = (hh) => {
+            const a0 = hh * 6.2832, wx = Math.cos(a0), wy = Math.sin(a0);
+            const gx = (wx - wy) * 22, gy = (wx + wy) * 11, L = Math.hypot(gx, gy) || 1;
+            let best = 0, bd = -2;
+            for (let i = 0; i < rv.length; i++) {
+              const v = rv[i], d = (v[0] * gx + v[1] * gy) / (L * Math.sqrt(v[0] * v[0] + v[1] * v[1]));
+              if (d > bd) { bd = d; best = i; }
+            }
+            return best;
+          };
+          const bucket = (hh) => { let i = 0; while (i < rb.length && hh >= rb[i]) i++; return i & 7; };
+          let rbMiss = 0, rbN = 0, rbAsc = 0;
+          for (let i = 1; i < rb.length; i++) if (!(rb[i] > rb[i - 1])) rbAsc++;
+          for (let i = 0; i < 40000; i++) { const hh = (i + 0.5) / 40000; rbN++; if (bucket(hh) !== oldArgmax(hh)) rbMiss++; }
+          /* and on the seeds themselves, through the real function */
+          const rbSeeds = [123456789, 7, 99, 4242, 555, 8080, 20261221, 31337, 1, 2, 3, 4];
+          let rbSeedMiss = 0, rbStable = 0, rbSeen = new Set(), rbRows = [];
+          for (const sd of rbSeeds) {
+            W.debugWorldSeedSet(sd);
+            const v1 = W.pbSandRipple(), v2 = W.pbSandRipple();
+            if (v1[0] === v2[0] && v1[1] === v2[1]) rbStable++;
+            const want = rv[oldArgmax(W.hash2(sd | 0, 17, 9931))];
+            if (v1[0] !== want[0] || v1[1] !== want[1]) rbSeedMiss++;
+            rbSeen.add(v1.join(','));
+            if (rbRows.length < 5) rbRows.push(`${sd}:(${v1.join(', ')})`);
+          }
+          W.debugWorldSeedSet(123456789);
+          let rbTile = 0;
+          for (const v of rv) if ((192 * v[0]) % rd !== 0 || (192 * v[1]) % rd !== 0) rbTile++;
+          const rbSrc = srcQ('pbSandRipple');
+          const rbPure = rbSrc.length > 60 && rbSrc.indexOf('Math.cos') < 0 && rbSrc.indexOf('Math.sin') < 0 &&
+            rbSrc.indexOf('Math.atan') < 0 && rbSrc.indexOf('Math.hypot') < 0 && rbSrc.indexOf('Math.sqrt') < 0 &&
+            rbSrc.indexOf('hash2(worldSeed | 0, 17, 9931)') > 0;
+          results.push([`Living World S4 slice 7c (owner decision 6): the beach's ripple direction carries no cos or sin — pbSandRipple picks its vector by comparing one hash against ${rb ? rb.length : '?'} ascending decimal boundaries (${rbAsc} out of order) instead of taking an argmax over Math.cos and Math.sin, which ECMA-262 leaves implementation-approximated and which could in principle have given two clients two different beaches for one seed, every ripple in the world at once (7b.md decision 6). The function reads as pure integer work and nothing transcendental (${rbPure}). And the owner was told this would change which vector a seed picks: measured, it does NOT — the bucketing is re-checked against the real argmax, re-derived here from cos and sin, at ${rbN} evenly spaced values of h (${rbMiss} disagreements) and through the real function on ${rbSeeds.length} seeds (${rbSeedMiss} disagreements, ${rbRows.join(' ')}), so the divergence class is gone and not one beach moved. It is still set once per world (stable on re-asking ${rbStable}/${rbSeeds.length}), still really varies (${rbSeen.size} distinct directions over those seeds), and still tiles for every one of the ${rv ? rv.length : '?'} candidates (${rbTile} failures). Step 5 of the slice is the owner's "no change": the four crest orientations and the ${rd ? (rd / Math.sqrt(20)).toFixed(4) : '?'} art px pitch stand exactly as clause 7b-3/4 asserts them`,
+            !!rb && rb.length === 8 && rbAsc === 0 && rbMiss === 0 && rbN === 40000 &&
+            rbSeedMiss === 0 && rbStable === rbSeeds.length && rbSeen.size >= 3 &&
+            rbTile === 0 && rbPure && rd === 32 && rv.length === 8 &&
+            gameScript.indexOf('  while (i < PB_SAND_RIP_B.length && h >= PB_SAND_RIP_B[i]) i++;') > 0 &&
+            gameScript.indexOf('  return PB_SAND_RIP_V[i & 7];') > 0 &&
+            gameScript.indexOf('const PB_SAND_RIP_V = [[4, 2], [2, 4], [-2, 4], [-4, 2], [-4, -2], [-2, -4], [2, -4], [4, -2]];') > 0]);
+
+          /* ---- 7c-7: the gull gets its lift back ------------------------
+             7b.md decision 7. The taper killed the 2.8 px snap and cost the
+             lift with it: peak fell to 0.700 px at cyc 0.7 and the bird
+             DESCENDED through the back half of its own flap burst, which after
+             backing-pixel snapping is a 1 px twitch rather than a visible
+             flap. The owner's answer is the half-sine the 7b report wrote out:
+             zero at BOTH ends of the burst, full 2.8 px in the middle of it.
+
+             Clause 7b-1 above keeps the no-snap measurement, so this clause
+             measures the other half and only that, on the same real stepper:
+             the flap's own contribution, isolated by subtracting the smooth
+             6 px breathing term this gate computes from the gull's own phases.
+             Three things: the peak is back over the owner's 2.5 px bar, the
+             term is zero at both ends of the burst so there is nothing to
+             snap, and the peak sits in the MIDDLE of the burst rather than at
+             its end, which is what "does not descend through its own flap"
+             means in a number. */
+          let lfPeak = -1, lfAt = -1, lfEnd0 = -1, lfStart0 = -1, lfN = 0;
+          if (qGull) {
+            const addWas2 = W.pbLifeAdd;
+            const grab = (u) => { const out = []; W.pbLifeAdd = function (lay, sp, x, y, zs, alt) { out.push(alt); }; try { W.pbLifeStepGull(qGull, u); } finally { W.pbLifeAdd = addWas2; } return out; };
+            /* the bird whose own cyc runs with u: i = 0, whose cyc is
+               (u + ph0 * 1.9) % 8.5 — the clause solves for the u that puts it
+               at a given point of the burst rather than hoping one lands there */
+            const ph0 = qGull.ph[0];
+            const uFor = (c) => { let u = c - ph0 * 1.9; while (u < 0) u += 8.5; return u; };
+            const liftAt = (c) => {
+              const u = uFor(c), a = grab(u);
+              if (!a.length) return null;
+              lfN++;
+              return a[0] - (qGull.ph[3] + 6 * Math.sin(u * 0.45 + ph0));
+            };
+            for (let s = 0; s <= 140; s++) {
+              const c = s * (1.4 / 140), v = liftAt(c);
+              if (v === null) continue;
+              if (v > lfPeak) { lfPeak = v; lfAt = c; }
+            }
+            const v0 = liftAt(0), v1 = liftAt(1.3999999);
+            lfStart0 = v0 === null ? -1 : Math.abs(v0);
+            lfEnd0 = v1 === null ? -1 : Math.abs(v1);
+          }
+          results.push([`Living World S4 slice 7c (owner decision 7): the GULL gets its lift back — the flap's own contribution, isolated on the real stepper by subtracting the 6 px breathing term computed from the bird's own phases, peaks at ${lfPeak < 0 ? '?' : lfPeak.toFixed(4)} logical px against the owner's bar of 2.5, where slice 7b's taper left it at 0.700 (7b.md decision 7); it is zero at BOTH ends of the 1.4 s burst (${lfStart0 < 0 ? '?' : lfStart0.toFixed(4)} px at the start, ${lfEnd0 < 0 ? '?' : lfEnd0.toFixed(4)} px at the end), so there is nothing left to snap against the no-flap branch — which is what clause 7b-1 above still measures on a whole 8.5 s cycle — and the peak sits at cyc ${lfAt < 0 ? '?' : lfAt.toFixed(3)} of 1.4, the MIDDLE of the burst, rather than at its start: the bird rises through the first half of its flap and settles through the second, instead of descending through the whole back half of it as the taper made it. ${lfN} samples off the real pbLifeStepGull`,
+            !!qGull && lfN > 100 && lfPeak >= 2.5 && lfPeak <= 2.9 &&
+            lfStart0 >= 0 && lfStart0 < 0.01 && lfEnd0 >= 0 && lfEnd0 < 0.01 &&
+            lfAt > 0.6 && lfAt < 0.8 &&
+            gameScript.indexOf('(flap ? 2.8 * Math.sin(Math.PI * cyc / 1.4) : 0);') > 0]);
         }
-      } catch (e) { results.push(['Living World S4 slice 7b: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      } catch (e) { results.push(['Living World S4 slices 7b and 7c: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
         W.Date.now = qNow;
         try { if (qWind !== null) W.setSetting('wind', qWind); } catch (e) { /* settings were already back */ }

@@ -23664,7 +23664,7 @@ const pbAirCells = new Map();
 const pbAirMistFrz = { t: 0, spd: 0 };
 let pbAirBuilds = 0;
 const pbAirF = { no: -1, tS: 0, dayT: 0, na: 0, dusk: 0, sun: 0, low: 0, moon: 0, still: false, S: 1, shX: 0, shY: 0 };
-const pbAirSt = { foamSE: 0, foamNW: 0, wet: 0, glints: 0, glintCands: 0, dapples: 0, shafts: 0, mist: 0, glow: 0, lights: 0,
+const pbAirSt = { foamSE: 0, foamNW: 0, wet: 0, glints: 0, glintCands: 0, dapples: 0, shafts: 0, mist: 0, mistA: 0, glow: 0, lights: 0,
                   ms: 0, msAcc: 0, msAvg: 0, msMax: 0, frames: 0, builds: 0, petalSpawns: 0, streakSpawns: 0 };
 
 /* ---- palettes: strings built once, so a frame builds none ---- */
@@ -24089,7 +24089,7 @@ function pbAirWin(x, lo, hi) {                     // 0 outside [lo, hi], a plat
 }
 function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
   const t0 = performance.now(), st = pbAirSt;
-  st.shafts = 0; st.mist = 0;
+  st.shafts = 0; st.mist = 0; st.mistA = 0;      // mistA: slice 7c step 4's instrument — the mist's drawn alpha, which is what "thicker" means
   if (inInterior()) { pbAirFrame(t); pbAirTally(t0); return; }
   const wantF = PIXEL_BIOMES.forest, wantD = PIXEL_BIOMES.darkforest;
   if (!wantF && !wantD) { pbAirFrame(t); pbAirTally(t0); return; }
@@ -24232,6 +24232,7 @@ function pbDrawAirLight(minX, maxX, minY, maxY, t, w, h) {
         const lv = Math.min(5, Math.ceil(a * 5.4));
         if (lv < 1) continue;
         pbAirMistX[n] = sx; pbAirMistY[n] = sy; pbAirMistRX[n] = rx; pbAirMistRY[n] = ry; pbAirMistL[n] = lv; n++;
+        st.mistA += a;
       }
     }
     if (n) {
@@ -24408,7 +24409,7 @@ function debugPbAirInfo() {
   const st = pbAirSt;
   return {
     foamSE: st.foamSE, foamNW: st.foamNW, wetBands: st.wet, glints: st.glints, glintCandidates: st.glintCands,
-    dapples: st.dapples, shafts: st.shafts, mistPuffs: st.mist, glowShrooms: st.glow, glowLights: st.lights,
+    dapples: st.dapples, shafts: st.shafts, mistPuffs: st.mist, mistAlpha: st.mistA, glowShrooms: st.glow, glowLights: st.lights,
     petals: pbAirCount("petal"), sandStreaks: pbAirCount("sandstreak"), petalSpawns: st.petalSpawns, streakSpawns: st.streakSpawns,
     /* slice 7b step 2: every live streak's spawn offset and how far it really
        sits above the ground under it, so a gate can prove the streak is BORN
