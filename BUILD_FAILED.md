@@ -1,3 +1,44 @@
+# BUILD_FAILED — slice 9, still blocked after the night of Sat 2026-12-26 / Sun 2026-12-27
+
+## Second night, same block (re-checked 2026-12-26 18:07 UTC, head `4773531`)
+
+Tonight's run found this report already on the branch and, per the routine, tried
+to fix exactly what it describes. **It cannot be fixed without an owner answer**,
+so nothing was built and nothing was changed: `runehaven.html` is still
+byte-for-byte identical to `main`'s at the lines that matter and to last night's
+head, `git status` is clean apart from this file, and slice 9 stays **QUEUED**.
+`LIVING_WORLD_DAILY.md` was not edited. No harness was re-run: not one line of
+the game has changed since slice 7c measured them, so a re-run could only
+reprint 7c's numbers.
+
+**Tonight's owner rule does not unblock it.** The rule carried in tonight's
+prompt (19 Dec 2026) says an AWAITING need counts as met, keep every
+`PIXEL_BIOMES` switch as the slice says, never merge to main, and "still stop on
+any design question". Last night already applied the AWAITING half — that is how
+slice 9 qualified at all. The rule answers none of the five questions below, and
+its last clause is the one that stops this night too.
+
+**The four findings below were re-verified against the code tonight, independently
+of last night's text**, and all four hold:
+
+| Claim | Re-checked how | Holds? |
+|---|---|---|
+| Plains and Forest are live, so their gaps are shipped pixels | `PIXEL_BIOMES` on this branch and on `main` are the same line, `plains: true`, `forest: true` (`runehaven.html:21722` in both) | YES |
+| squirrels and woodpeckers do not exist | `grep -rni` over the repo: zero hits outside `README.md`, this file and the slice's own row | YES |
+| the module cannot put a creature on a tree | `pbLifeOpen` (`runehaven.html:22983`) returns `false` if ANY of `PB_LIFE_FRONT`'s six offsets has `featureTypeAt(...) !== null` | YES |
+| the rabbit has no player-proximity term | `drawCritter` (`runehaven.html:16231`) body: no `me.x`, `me.y`, `hypot`, `dist` or `player` | YES |
+| bats are world-wide at night, not Dark Forest at dusk | the flock spawner (`runehaven.html:15096-15110`) gates on `nightAlpha(getDayT()) > 0.4` with no biome term, and `bat: night` | YES |
+
+So this is not a stale report and not a measurement error. Slice 9 asks for look
+decisions that the owner reserves, in biomes that are already in players' hands.
+**It needs re-specifying, not re-attempting** — a third night on it will stop
+here again. The suggested 9a / 9b / 9c split at the end of this file is still the
+shortest route out.
+
+The original report follows, unchanged.
+
+---
+
 # BUILD_FAILED — night of Fri 2026-12-25 / Sat 2026-12-26
 
 **Slice attempted:** 9 — "S4 night life and final review" (the only QUEUED NIGHT
