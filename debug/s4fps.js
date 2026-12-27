@@ -1,6 +1,7 @@
 /* s4fps.js — the S4 biome's frame cost in real frames per second, on vs off.
    Usage: node debug/s4fps.js [html] [biome] [dayT] [zoom...]
-     biome  plains (default) — the PIXEL_BIOMES key to switch on and off
+     biome  plains (default) — the PIXEL_BIOMES key to switch on and off,
+            or `all` / `all@<biome>` for every switch at once (slice 9c)
      dayT   0..1 world clock, default 0.45 (golden dusk, the slice's GIF hour)
      zoom   one or more view scales to measure at; default "1 1.6"
 
@@ -21,7 +22,20 @@ catch (e) {
   catch (e2) { console.log('skipped: playwright is not available (' + e.message.split('\n')[0] + ')'); process.exit(0); }
 }
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, '..', 'runehaven.html'));
-const KEY = process.argv[3] || 'plains';
+/* Slice 9c step 3(d) wants the frame cost of EVERY S4 switch on together
+   against all of them off, measured with this tool. One biome key cannot say
+   that, so `all` is a second mode: it toggles all six PIXEL_BIOMES keys in a
+   single `debugSetPb` call and stands on the spot of the biome named after
+   the @ — `all` alone means `all@plains`, the biome the player spawns in,
+   and `all@coast` stands on the shore, where one switch bakes three ground
+   textures at once. The spot finder itself is untouched, so each spot is the
+   same ground the GIFs and the per-biome figures used. The five single-biome
+   keys take exactly the path they always took: `ALLSW` is false for them and
+   every line below behaves as it did before tonight. */
+const ARG = process.argv[3] || 'plains';
+const ALLSW = ARG === 'all' || ARG.indexOf('all@') === 0;
+const KEY = ALLSW ? (ARG.split('@')[1] || 'plains') : ARG;
+const LABEL = ALLSW ? 'all switches, standing in ' + KEY : KEY;
 const DAYT = process.argv[4] === undefined ? 0.45 : +process.argv[4];
 const ZOOMS = (process.argv.slice(5).length ? process.argv.slice(5) : ['1', '1.6']).map(Number);
 const EXE = process.env.PW_CHROMIUM || '/opt/pw-browsers/chromium';
@@ -113,22 +127,26 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
   for (const z of ZOOMS) {
     await p.evaluate((z) => debugSetZoom(z), z);
     await p.waitForTimeout(800);
-    const r = await p.evaluate(async ({ KEY }) => {
+    const r = await p.evaluate(async ({ KEY, ALLSW }) => {
       const count = ms => new Promise(res => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < ms) requestAnimationFrame(f); else res(n * 1000 / (performance.now() - t0)); }; requestAnimationFrame(f); });
       const out = { on: [], off: [] };
+      /* what the file ships with, read off the page rather than written in
+         here, so restoring cannot drift from PIXEL_BIOMES' own defaults */
+      const SHIP = Object.assign({}, debugPbInfo().PIXEL_BIOMES);
+      const every = v => { const o = {}; for (const k in SHIP) o[k] = v; return o; };
       for (let rep = 0; rep < 5; rep++) for (const mode of ['off', 'on']) {
-        debugSetPb({ biomes: { [KEY]: mode === 'on' } });
+        debugSetPb({ biomes: ALLSW ? every(mode === 'on') : { [KEY]: mode === 'on' } });
         await new Promise(z2 => setTimeout(z2, 2500));      // the switch reset the ground cache: let it re-bake
         out[mode].push(await count(2000));
       }
-      debugSetPb({ biomes: { [KEY]: false } });             // leave it as it ships
+      debugSetPb({ biomes: ALLSW ? SHIP : { [KEY]: false } });  // leave it as it ships
       const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
       const st = debugPbInfo();
       return { on: avg(out.on), off: avg(out.off), onAll: out.on, offAll: out.off,
                sw: st.PIXEL_BIOMES, sprites: st.forgeCacheSize, bakes: st.stats.bakes, fails: st.stats.fails };
-    }, { KEY });
+    }, { KEY, ALLSW });
     const cost = r.off / r.on;      // > 1 means the biome costs frames
-    console.log(`${KEY} frame rate at zoom ${z}: on ${r.on.toFixed(1)} fps, off ${r.off.toFixed(1)} fps ` +
+    console.log(`${LABEL} frame rate at zoom ${z}: on ${r.on.toFixed(1)} fps, off ${r.off.toFixed(1)} fps ` +
       `— frame COST x${cost.toFixed(3)} (limit 1.15) — on ${r.onAll.map(v => v.toFixed(1))}, off ${r.offAll.map(v => v.toFixed(1))}`);
     console.log(`  switches after: ${JSON.stringify(r.sw)}; forge cache ${r.sprites} sprites, ${r.bakes} bakes, ${r.fails} failed`);
   }

@@ -16242,12 +16242,28 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                 if (d > 0.5 / SCALE4 + 1e-9) offBad4++;
               }
             }
-            /* and a swash of zero adds EXACTLY zero, at every view scale the game
-               can be at, so the foam it ships today has not moved a pixel: with
-               the coast switch false pbAirTide returns 0 and this is the offset
-               that 0 becomes */
-            let zeroBad4 = 0;
-            for (let i = 0; i < 120; i++) if (W.pbAirSnapD(0 * IW2x) !== 0 || W.pbAirSnapD(-0 * IH2x) !== 0) zeroBad4++;
+            /* and a swash of zero adds EXACTLY zero, so the foam it ships today
+               has not moved a pixel.
+               STRENGTHENED BY SLICE 9c. Until tonight this probed
+               `W.pbAirSnapD(0 * IW2x) !== 0` 120 times, which asks whether 0
+               is 0: true by arithmetic, for every pbAirTide the file could
+               possibly hold, so the sentence below claimed a proof the clause
+               never carried out. It calls the REAL pbAirTide now, on the real
+               switch, which is the thing the sentence says — both lines of the
+               band, the lagged one included — and then checks that the offset
+               that 0 becomes really is 0. The switch is read and put back, so
+               this clause does not depend on what an earlier block left behind
+               and does not change what a later one sees. */
+            let zeroBad4 = 0, zeroTide4 = 0;
+            const pbWas4 = W.debugPbInfo ? Object.assign({}, W.debugPbInfo().PIXEL_BIOMES) : null;
+            if (pbWas4) W.debugSetPb({ biomes: { coast: false } });
+            for (let i = 0; i < 120; i++) {
+              const tx = 40 + (i * 7) % 900, ty = 70 + (i * 13) % 900;
+              const t0 = W.pbAirTide(tx, ty, 0), t1 = W.pbAirTide(tx, ty, 0.6);
+              if (t0 !== 0 || t1 !== 0) zeroTide4++;
+              if (W.pbAirSnapD(t0 * IW2x) !== 0 || W.pbAirSnapD(-t0 * IH2x) !== 0) zeroBad4++;
+            }
+            if (pbWas4) W.debugSetPb({ biomes: pbWas4 });
             /* every snapped offset really is a whole number of backing pixels */
             let snapBad4 = 0;
             for (let i = 0; i < 240; i++) {
@@ -16257,11 +16273,21 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             }
             /* and the swash is still a real swash, not a dead constant */
             const tideInfo4 = W.debugPbAirInfo ? W.debugPbAirInfo().tide : null;
-            results.push([`Living World S4 surf (slice 1a's repair, SNAPPED by the coast slice): the tide is the ONLY thing moved onto the foam's screen points, it moves them where the world-space form put them, and it now moves them in whole BACKING PIXELS — the four stroke lines, the offset definition and pbAirSnapD itself are pinned (${strokeBad4.length} strokes off), the block draws those four strokes and no fifth (${allStrokes4}), and over ${phases4 * 4} tile-and-phase probes the drawn point sits on the world-space point to within half a backing pixel at view scale ${SCALE4} (worst ${offMax4.toFixed(4)} px, ${offBad4} outside the snap), with every one of ${240} snapped offsets a whole number of backing pixels (${snapBad4} off) and a zero swash still bit-identical to the unoffset point (${zeroBad4} of 120 probes off) — which is what proves the surf the game SHIPS has not moved, since pbAirTide is exactly 0 while the coast switch is false; swash ${tideInfo4 ? tideInfo4.swash : '?'} tiles on a ${tideInfo4 ? tideInfo4.periodS : '?'} s period, run-up clamped to ${tideInfo4 ? tideInfo4.run : '?'} under the bright line's 0.08 inset`,
+            results.push([`Living World S4 surf (slice 1a's repair, SNAPPED by the coast slice): the tide is the ONLY thing moved onto the foam's screen points, it moves them where the world-space form put them, and it now moves them in whole BACKING PIXELS — the four stroke lines, the offset definition and pbAirSnapD itself are pinned (${strokeBad4.length} strokes off), the block draws those four strokes and no fifth (${allStrokes4}), and over ${phases4 * 4} tile-and-phase probes the drawn point sits on the world-space point to within half a backing pixel at view scale ${SCALE4} (worst ${offMax4.toFixed(4)} px, ${offBad4} outside the snap), with every one of ${240} snapped offsets a whole number of backing pixels (${snapBad4} off) and the real pbAirTide reading exactly 0 on both lines of the band with the coast switch off (${zeroTide4} of 120 probes non-zero, switch state read and restored: ${pbWas4 ? JSON.stringify(pbWas4) : 'debugPbInfo missing'}) and the offset that 0 becomes still bit-identical to the unoffset point (${zeroBad4} of 120 probes off) — which is what proves the surf the game SHIPS has not moved, since pbAirTide is exactly 0 while the coast switch is false; swash ${tideInfo4 ? tideInfo4.swash : '?'} tiles on a ${tideInfo4 ? tideInfo4.periodS : '?'} s period, run-up clamped to ${tideInfo4 ? tideInfo4.run : '?'} under the bright line's 0.08 inset`,
               foamAt4 > 0 && strokeBad4.length === 0 && allStrokes4 === 4 &&
               foam4s.indexOf(OFF_DEF) > 0 && foam4s.indexOf(TD_DEF) > 0 &&
               gameScript.indexOf(SNAP_DEF) > 0 &&
               offBad4 === 0 && phases4 === 240 && snapBad4 === 0 && zeroBad4 === 0 &&
+              /* slice 9c: zeroTide4 is the behavioural half the old zeroBad4 only
+                 claimed, and !!pbWas4 stops the whole probe going vacuous if
+                 debugPbInfo ever disappears. offMax4 > 0 is a LIVENESS bar: the
+                 240-phase sweep must actually exercise the rounding it bounds,
+                 so a sweep that quietly stopped moving points cannot sit inside
+                 the half-pixel band by doing nothing. The band itself replaced
+                 slice 1a's 1e-9 equality because the file now QUANTISES the
+                 offset — that widening is forced by the production change and is
+                 reported in docs/nightly/9c.md, not papered over. */
+              zeroTide4 === 0 && !!pbWas4 && offMax4 > 0 &&
               !!tideInfo4 && tideInfo4.swash > 0 && tideInfo4.periodS > 0 &&
               tideInfo4.run > 0 && tideInfo4.run < 0.08]);
           }
@@ -17796,8 +17822,12 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           }
           const crowFns = ['pbLifeMakeCrow', 'pbLifeCrowGrid'];
           const crowImpure = crowFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y/.test(srcK(n)));
+          /* slice 9c: srcK returns '' for a name it cannot find and '' matches
+             no regex, so a renamed or deleted function used to read as PURE.
+             This makes the scan prove it actually read something. */
+          const crowFound = crowFns.every(n => srcK(n).length > 0);
           results.push([`Living World S4 Dark Forest life: the CROW is the Dark Forest's own ambient kind and it is placed deterministically — the plan for cell ${ccell ? ccell.cx + ',' + ccell.cy : '?'} in window ${ccell ? ccell.win : '?'} (${ccell ? ccell.plan.g.length : 0} group(s), ${ccell ? ccell.plan.g.filter(g => g.sp === 2).length : 0} of crows) is byte-identical when built again (${crowSame}), unchanged from a viewer 900 tiles away (${crowViewer}), different in the next window (${crowWin}), stands on Dark Forest and on nothing else (${crowBiome}) and is NOT BUILT AT ALL with the Dark Forest's switch off (${crowOffPlan === 0 ? 'no plan' : 'STILL PLANNED'}); neither the maker nor the sprite grid reads a random, a clock, the camera or the player (${crowImpure.join(' ') || 'none'}); and unlike the deer, whose habitat reaches into the Plains that borders the Forest, the crow's does not reach past its own biome at all — pbLifeDarkOk demands the tile itself be Dark Forest with the Dark Forest's switch on`,
-            !!ccell && crowSame && crowViewer && crowWin && crowBiome && crowOffPlan === 0 && crowImpure.length === 0 &&
+            !!ccell && crowSame && crowViewer && crowWin && crowBiome && crowOffPlan === 0 && crowImpure.length === 0 && crowFound &&
             gameScript.indexOf('case PB_LIFE_CROW: return b === B.DARKFOREST;') > 0 &&
             gameScript.indexOf('function pbLifeDarkOk(x, y, lvl) { const tx = Math.floor(x), ty = Math.floor(y); return biomeAt(tx, ty) === B.DARKFOREST && pbOn(B.DARKFOREST) && heightAt(tx, ty) === lvl; }') > 0 &&
             gameScript.indexOf("if (sp === PB_LIFE_CROW) return na > 0.5 ? 0.35 : na > 0.05 ? 0.6 : 1;") > 0 &&
@@ -18373,6 +18403,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const crabP = lifeProbe(1), gullP = lifeProbe(3);
           const sandFns = ['pbLifeMakeCrab', 'pbLifeMakeGull', 'pbLifeCrabGrid', 'pbLifeWingGrid', 'pbLifeStepCrab', 'pbLifeStepGull'];
           const sandImpure = sandFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y|pbLife_T\b/.test(srcN(n)));
+          const sandFound = sandFns.every(n => srcN(n).length > 0);   // slice 9c: see the crow's note
           /* the two habitats really are water-bound, asked of every biome id
              the world has and not only of the ones next door */
           const crabElse = [], gullElse = [];
@@ -18383,7 +18414,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           results.push([`Living World S4 Sand life: Sand is the only biome with TWO ambient kinds of its own — the CRAB on the ground and the GULL in the air — and both are placed deterministically: the crab's plan for cell ${crabP ? crabP.cell.cx + ',' + crabP.cell.cy : '?'} in window ${crabP ? crabP.cell.win : '?'} (${crabP ? crabP.groups : 0} group(s), ${crabP ? JSON.stringify(crabP.n) : '?'} crabs) and the gull's for ${gullP ? gullP.cell.cx + ',' + gullP.cell.cy : '?'} in ${gullP ? gullP.cell.win : '?'} (${gullP ? JSON.stringify(gullP.n) : '?'} gulls) are each byte-identical when built again (${crabP && crabP.same} / ${gullP && gullP.same}), unchanged from a viewer 900 tiles away (${crabP && crabP.viewer} / ${gullP && gullP.viewer}), different in the next window (${crabP && crabP.win} / ${gullP && gullP.win}), carry Sand as their biome (${crabP ? JSON.stringify(crabP.biomes) : '?'} / ${gullP ? JSON.stringify(gullP.biomes) : '?'}, Sand is ${BN.SAND}) and are NOT BUILT AT ALL with the Sand's switch off (${crabP && crabP.off === 0 ? 'no plan' : 'STILL PLANNED'} / ${gullP && gullP.off === 0 ? 'no plan' : 'STILL PLANNED'}); both habitats are water-bound and nothing else on the map qualifies — the crab needs Sand with water inside two tiles (${crabElse.join(' ') || 'no other biome'}) and the gull Sand with water inside six, or open water with land inside five, and no third thing (${gullElse.join(' ') || 'no other biome'}); and not one of the six makers, grids and steppers reads a random, the frame timestamp, the camera or the player (${sandImpure.join(' ') || 'none'})`,
             !!crabP && !!gullP && crabP.same && gullP.same && crabP.viewer && gullP.viewer && crabP.win && gullP.win &&
             crabP.off === 0 && gullP.off === 0 && crabElse.length === 0 && gullElse.length === 0 &&
-            crabP.biomes.length === 1 && crabP.biomes[0] === BN.SAND && sandImpure.length === 0 &&
+            crabP.biomes.length === 1 && crabP.biomes[0] === BN.SAND && sandImpure.length === 0 && sandFound &&
             gameScript.indexOf('case PB_LIFE_CRAB: return b === B.SAND && !arenaFloorAt(tx, ty, b) && pbLifeWaterNear2(tx, ty);') > 0 &&
             gameScript.indexOf('case PB_LIFE_GULL: return b === B.SAND ? pbLifeRing(tx, ty, 6, pbLifeWaterAny) : (b === B.SHALLOW || b === B.WATER) ? pbLifeRing(tx, ty, 5, pbLifeLandAny) : false;') > 0 &&
             gameScript.indexOf('  return b === B.SAND && pbOn(b) && heightAt(tx, ty) === lvl && !arenaFloorAt(tx, ty, b);') > 0 &&
@@ -19638,8 +19669,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                  line's 0.08 inset, so the line's centre sat on the LAND
                  side of the shore edge for 26.8% of every 14 s cycle — the
                  art skill's FIXED defect "foam on the grass of vertical
-                 shores". PB_AIR_TIDE_RUN 0.06 clamps the run-up under the
-                 inset; the retreat keeps its full 0.12.
+                 shores". PB_AIR_TIDE_RUN 0.04 clamps the run-up under the
+                 inset; the retreat keeps its full 0.12. (Slice 9c: this
+                 comment said 0.06, the value the fresh-context review
+                 rejected. The code, the pin and this block's own arithmetic
+                 have used 0.04 since.)
          note 3  the tide's screen offsets now snap to whole backing pixels
                  (pbAirSnapD), like everything else in the air module.
          note 4  the wet-sand band under the north and west foam takes the
@@ -19802,7 +19836,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             new Set(cReedKeys).size === 15 && new Set(cLilyKeys).size === 3 && cLilyLean.length === 0 &&
             gameScript.indexOf('  const kk = kind === 7 ? 0 : k;') > 0 &&
             cSharedP.length === 0 && cSharedN.length === 0 && cNoTrees && cKindsElse.length === 0 &&
-            cPropsAsked.length === 0 &&
+            /* slice 9c: !!ccell was missing here and is on every sibling parity
+               clause (!!kcell, !!scell, !!cstand). Without it, a shoreline
+               finder that came back empty made the prop half of this clause
+               pass having driven pbGroundProps over nothing at all. */
+            !!ccell && cPropsAsked.length === 0 &&
             gameScript.indexOf('const PB_PROP_P = { plains: 0.035, meadow: 0.03, forest: 0.1, darkforest: 0.13, sand: 0.06 };') > 0 &&
             gameScript.indexOf('  const key = pbKeyOfB(b), p = PB_PROP_P[key];') > 0 &&
             gameScript.indexOf('  if (!p || !PIXEL_BIOMES[key]) return;') > 0 &&
@@ -19926,6 +19964,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const fishP = lifeProbeC(4), dragP = lifeProbeC(5);
           const coastFns = ['pbLifeMakeFish', 'pbLifeMakeDragon', 'pbLifeFishDraw', 'pbLifeDragonGrid', 'pbLifeStepFish', 'pbLifeStepDragon', 'pbLifeWaterOk'];
           const coastImpure = coastFns.filter(n => /Math\.random|Date\.now|performance\.now|\bcam\.|\bme\.x|\bme\.y/.test(srcC(n)));
+          const coastFound = coastFns.every(n => srcC(n).length > 0);  // slice 9c: see the crow's note
           /* the three habitats, asked of every biome id the world has and not
              only of the ones next door */
           const fishElse = [], dragElse = [], gullElse = [];
@@ -19944,7 +19983,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           results.push([`Living World S4 Coast life: the FISH shadow and the DRAGONFLY are the coast's own, the GULL's second habitat is its sea, and all three are placed deterministically — the fish's plan for cell ${fishP ? fishP.cell.cx + ',' + fishP.cell.cy : '?'} in window ${fishP ? fishP.cell.win : '?'} (${fishP ? fishP.groups : 0} group(s), ${fishP ? JSON.stringify(fishP.n) : '?'} fish) and the dragonfly's for ${dragP ? dragP.cell.cx + ',' + dragP.cell.cy : '?'} in ${dragP ? dragP.cell.win : '?'} (${dragP ? JSON.stringify(dragP.n) : '?'}) are each byte-identical when built again (${fishP && fishP.same} / ${dragP && dragP.same}), unchanged from a viewer 900 tiles away (${fishP && fishP.viewer} / ${dragP && dragP.viewer}), different in the next window (${fishP && fishP.win} / ${dragP && dragP.win}), carry a water biome (${fishP ? JSON.stringify(fishP.biomes) : '?'} / ${dragP ? JSON.stringify(dragP.biomes) : '?'}, SHALLOW is ${BN.SHALLOW} and WATER ${BN.WATER}) and are NOT BUILT AT ALL with the coast's switch off (${fishP && fishP.off === 0 ? 'no plan' : 'STILL PLANNED'} / ${dragP && dragP.off === 0 ? 'no plan' : 'STILL PLANNED'}); the habitats are exactly as narrow as the file says and nothing else on the map qualifies — the fish takes SHALLOW or WATER and no third thing (${fishElse.join(' ') || 'no other biome'}), the dragonfly SHALLOW alone, the one kind in the module pinned to a single terrain id (${dragElse.join(' ') || 'no other biome'}), and the gull sand-with-sea or sea-with-land (${gullElse.join(' ') || 'no other biome'}); the fish is also the only ambient kind in S4 that lives after dark — ${dayWC.join(' | ')} — where the dragonfly is a creature of the day like the crab, the gull and the bee; and not one of the seven makers, grids, steppers and habitat tests reads a random, the wall clock, the camera or the player (${coastImpure.join(' ') || 'none'})`,
             !!fishP && !!dragP && fishP.same && dragP.same && fishP.viewer && dragP.viewer && fishP.win && dragP.win &&
             fishP.off === 0 && dragP.off === 0 && fishElse.length === 0 && dragElse.length === 0 && gullElse.length === 0 &&
-            dragP.biomes.length === 1 && dragP.biomes[0] === BN.SHALLOW && coastImpure.length === 0 &&
+            dragP.biomes.length === 1 && dragP.biomes[0] === BN.SHALLOW && coastImpure.length === 0 && coastFound &&
             gameScript.indexOf('    case PB_LIFE_FISH: return b === B.SHALLOW || b === B.WATER;') > 0 &&
             gameScript.indexOf('    case PB_LIFE_DRAGON: return b === B.SHALLOW;') > 0 &&
             gameScript.indexOf('  if (sp === PB_LIFE_FISH) return na > 0.5 ? 0.7 : 1;') > 0 &&
@@ -20004,10 +20043,20 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              and PB_AIR_LV are gone; st.foamSE survives as the counter that
              proves it stays zero while the rest of the pass works.
 
-             note 1: PB_AIR_TIDE_RUN clamps the swash's RUN-UP to 0.06 of a
+             note 1: PB_AIR_TIDE_RUN clamps the swash's RUN-UP to 0.04 of a
              tile, under the bright line's shipped 0.08 inset, so the line's
              centre never reaches the shore edge. The retreat is untouched at
-             0.12, which is what keeps the band breathing.
+             0.12. (Slice 9c corrected two things here. The figure: this said
+             0.06, the value the review rejected; the code has been 0.04 since.
+             And the claim that the untouched retreat "keeps the band
+             breathing" — it does not, for part of the cycle. The clamp sits
+             inside pbAirTide, so it applies to BOTH calls render() makes, the
+             lagged second line included; over a full cycle both lines are
+             pinned at the clamp together for 29.6% of it, and while they are,
+             td2 - td is exactly 0 and the band's width is frozen at the static
+             0.18-tile separation. Measured by the 9c review, reported in
+             docs/nightly/9c.md as a question for the owner, not changed: any
+             fix moves how the dormant coast looks.)
 
              note 3: pbAirSnapD puts every tide offset on the backing-pixel
              grid. It snaps the DELTA, not the point, so a zero offset is

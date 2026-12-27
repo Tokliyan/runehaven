@@ -21933,7 +21933,15 @@ function pbCss(rgb) { return "rgb(" + (rgb[0] | 0) + "," + (rgb[1] | 0) + "," + 
    gradient anywhere.
    --------------------------------------------------------------------- */
 const PB_TEX = 192;                      // art px, tileable (TUNABLE; a multiple of 48)
-const pbTexCache = new Map();            // biome -> { cv, pat } (pat null where patterns cannot be made)
+/* biome -> { cv, pat } (pat null where patterns cannot be made). NOT a pure
+   function of the biome any more: since slice 7b the B.SAND entry also depends
+   on worldSeed, through pbSandRipple's hash2(worldSeed | 0, 17, 9931). The key
+   is still the biome alone, so the entry is kept honest by pbOnGroundReset's
+   pbTexCache.delete(B.SAND) and by the fact that every site that assigns
+   worldSeed calls tileCache.clear() after it (verified at all five, slice 9c).
+   A sixth assignment without that clear would serve the previous world's
+   ripple direction, and no gate would see it. */
+const pbTexCache = new Map();
 function pbTn(x, y, cell, salt) {        // tileable value noise, 0..1
   const P = PB_TEX / cell, fx = x / cell, fy = y / cell;
   const ix = Math.floor(fx), iy = Math.floor(fy), u = fx - ix, v = fy - iy;
@@ -22139,6 +22147,14 @@ function pbTexture(b) {
 function pbOnGroundReset() {
   try { pbTuftLists.clear(); } catch (e) { /* not initialised yet: nothing to drop */ }
   try { pbTexCache.delete(B.SAND); } catch (e) { /* not initialised yet: nothing to drop */ }
+  /* slice 9c's whole-branch review, finding 1: pbAirMistFrz holds a WORLD
+     clock time and a SEED-derived wind vector, so a world rebuild leaves it
+     describing a world that no longer exists — switch Wind motion to Off
+     after a reset and every mist bank freezes along the old world's drift at
+     a phase taken from an origin that has moved. Zeroing it here makes the
+     next Off re-snapshot from the live world. Its own try, like the two
+     above it. */
+  try { pbAirMistFrz.t = 0; pbAirMistFrz.spd = 0; pbAirMistFrz.dx = 0; pbAirMistFrz.dy = 0; } catch (e) { /* not initialised yet: nothing to drop */ }
 }
 /* a tile's tone patch: the flat top moved one small step lighter or darker by
    slow world noise, so a field reads in broad rolling patches, not a grid */
@@ -22622,7 +22638,7 @@ function debugPbInfo() {
            /* slice 7b: the Sand's ripple divisor and the direction this world picked,
               so a gate can measure the pitch off the code instead of quoting a number
               back to itself — a mutation of the divisor alone used to slip past. */
-           PB_SAND_RIP_D, PB_SAND_RIP_V: PB_SAND_RIP_V.map(v => v.slice()), sandRipple: pbSandRipple(),
+           PB_SAND_RIP_D, PB_SAND_RIP_V: PB_SAND_RIP_V.map(v => v.slice()), sandRipple: pbSandRipple().slice(),
            PB_SAND_RIP_B: PB_SAND_RIP_B.slice(),
            forgeCacheSize: forgeCache.size, forgeCachePx, FORGE_CACHE_MAX, FORGE_CACHE_PX, FORGE_ON, PB_TEX_ON, pbForgeOk,
            PB_BAKES_PER_FRAME, PB_MS_PER_FRAME, PB_TREE_BAKES_PER_FRAME, PB_TREE_MS_PER_FRAME };
@@ -23317,15 +23333,26 @@ function pbLifeStepCrow(g, u) {
   /* Slice 6 review: the WING-BEAT of a crow in the air is the WORLD clock's,
      like the peck on the ground below it (pbLife_Ts * 1.15) and like the
      bee's wings after slice 4's repair and the deer's bolt after slice 5's.
-     pbLife_T is ms since THIS page loaded, so two clients watching the same
-     crow cross the same clearing at the same world moment drew its wings on
-     different beats of the four-frame cycle — the one thing the ambient-life
-     pillar says must never happen. Same rate as before (1000 / 95 = 10.5 a
-     second, rounded as the bee's 26.3 and the deer's 10.5 were), same
-     lockstep inside a flock (the + i stagger is untouched), so the burst
-     looks exactly as it did. BOTH flights carried it: the one out and the
-     one home. (pbLifeStepDragon carried the identical bug on pbLife_T / 52
-     until the coast slice, which was the last copy of it.) */
+     Same rate as before (1000 / 95 = 10.5 a second, rounded as the bee's 26.3
+     and the deer's 10.5 were), same lockstep inside a flock (the + i stagger
+     is untouched), so the burst looks exactly as it did. BOTH flights carried
+     it: the one out and the one home. (pbLifeStepDragon carried the identical
+     defect on the page clock over 52 until the coast slice, which was the last
+     copy of it.)
+
+     CORRECTED by slice 9c's whole-branch review. Slice 6 wrote here that two
+     clients watching this crow at the same world moment drew its wings on
+     different beats — and for the CROW that cannot happen. A crow is only ever
+     in the air inside `if (L)`, and L comes from pbLifeLocal, which this client
+     fills from its OWN player position: a second client has no L for that bird
+     and is drawing the peck on the ground, so there is no shared airborne crow
+     for the two of them to disagree about. The same is true of the deer's bolt.
+     The two fixes that really did close a cross-client desync are the BEE and
+     the DRAGONFLY, neither of which touches pbLifeLocal. What this change is
+     actually worth: the beat no longer restarts when the tab reloads, and the
+     one ambient module now reads one clock. The burst's own `age` below stays
+     on the page clock on purpose — it is a DURATION between two page-clock
+     stamps, so its origin cancels, where a wing phase is absolute. */
   for (let i = 0; i < g.n; i++) {
     pbLifeWalkPos(g, i, u);
     const x = pbLife_X, y = pbLife_Y, id = g.id * 4 + i, zs = pbLifeSurfZ(x, y);
