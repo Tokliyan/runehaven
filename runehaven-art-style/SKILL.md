@@ -37,6 +37,7 @@ Core traits of the target look:
 ```
 Deep water    #2c5a72 / #295570
 Shallow water #43859e / #40819a
+Shallow halo  #6fb0c4 / #6daec2
 Sand          #e6d5a0 / #e0cf98
 Plains        #8fb562 / #89b05c
 Meadow        #a3c470 / #9dbf6a
@@ -48,6 +49,17 @@ Volcanic rock #5c3c3c / #563838
 Lava          #ff7a3c / #f97438
 Ruins         #bcb4a2 / #b6ae9c
 ```
+
+**`Shallow halo` is a shipped v8 addition to this locked palette, named here for
+the first time (slice 9c, owner's answer to `docs/nightly/8.md` decision 7, Sun 27
+Dec 2026).** The three water rows map to the game's `B` enum as: `Deep water` is
+`B.DEEP`, `Shallow water` is `B.WATER`, and `Shallow halo` is `B.SHALLOW` — the
+band `biomeAt` puts between `B.WATER` and the land, whose `PAL` comment has called
+it "+ shallow-water halo" since v8. It is live in `main`, not an S4 addition. Read
+a `#6fb0c4` in the water as this entry, not as palette drift. Both of its values
+are read off `PAL` in `runehaven.html`; the alt shades on the rows above it are
+this skill's own older numbers, which drifted from the file (the 2026-08-21
+entry records that for Deep water). Nothing in that older drift is changed here.
 
 Flat-face shading formula: side faces are the top colour darkened by a multiplier (~0.72 for the "SW-facing" face catching less light, ~0.55 for the "SE-facing" face in full shadow). Keep this ratio consistent across ALL objects (terrain, trees, rocks, buildings) so the whole world reads under one consistent light source.
 
