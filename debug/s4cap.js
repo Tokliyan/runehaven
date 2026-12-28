@@ -1,5 +1,5 @@
 /* S4 world capture (for the owner's before/after GIFs): node debug/s4cap.js <outdir> <html> <spot> <dayT> <frames> <pb:on|off> [weather] [gapMs] [wind:off|low|full]
-   spot: plains | meadow | forest | darkforest | sand | coast | border:<a>:<b> (a tile of biome a with biome b in view)
+   spot: plains | meadow | forest | darkforest | sand | coast | border:<a>:<b> (a tile of biome a with biome b in view) | at:<x>,<y> (one named tile, slice 9d)
    pb: a biome key or comma list (plains, meadow, forest, darkforest, sand, coast, plains,meadow) = ONLY those switches on (the "after" look while the shipped switch is still false); off = every S4 biome
    switch off (the "before" look, same as main); on = the build's own switches; all = every switch on.
    dayT: 0..1 world clock (0.25 morning, 0.45 golden dusk; pick a night value where nightAlpha(dayT) >= 0.6).
@@ -35,6 +35,13 @@ const STUB = fs.readFileSync(path.join(__dirname, 'shot.js'), 'utf8').match(/con
     let want, other = null;
     if (SPOT.startsWith('border:')) { const s = SPOT.split(':'); want = BN[s[1]]; other = BN[s[2]]; } else want = BN[SPOT];
     let best = null;
+    /* slice 9d step 4: `at:<x>,<y>` stands on one named tile instead of letting
+       the biome finder choose. The river the `noise` repo trial carves through
+       the lowland has no PIXEL_BIOMES key of its own — inland it is plain
+       B.WATER — so there was no other way to name its ground. The finder below
+       is untouched and still runs for every other spot: its own loop already
+       stops as soon as `best` is non-null. */
+    if (SPOT.indexOf('at:') === 0) { const sAt = SPOT.slice(3).split(','); best = { x: +sAt[0], y: +sAt[1] }; }
     for (let r = 4; r < 900 && !best; r += 3) for (let a = 0; a < 72 && !best; a++) {
       const x = Math.round(SPAWN.x + Math.cos(a / 72 * 6.283) * r), y = Math.round(SPAWN.y + Math.sin(a / 72 * 6.283) * r);
       if (biomeAt(x, y) !== want) continue;
