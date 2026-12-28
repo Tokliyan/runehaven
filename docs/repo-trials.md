@@ -24,16 +24,23 @@ In the console: `debugRepoTry()`, `debugPfInfo()`, `debugWfcInfo()`.
 - **wfcRuins** — `rtWfcRuin()` at the top of `buildRuinCluster()`. 11x11 cells, 1.15 tiles apart, seeded from the ruin's anchor so every client builds the same ruin. Uses only the piece kinds the ruin art already draws, a well in the middle, one doorway that keeps the dungeon tag, 30 pieces at most. Falls back to the usual three layouts if the collapse fails 8 times.
 - **talkingOracle** — after its fixed hint the Oracle opens a chat box. The first question loads web-llm from esm.run and the Qwen2.5 0.5B model (about 400 MB, cached by the browser after). It runs on the player's own GPU; nothing goes to a server. Its prompt holds only `ORACLE_HINTS`; an answer that mentions an Elder or a forbidden species is replaced by a fixed hint. No WebGPU (phones, Safari, Firefox): it says so and gives the fixed hints.
 
-## Tested here
+## Tested here (28 Dec 2026)
 
-Done in a Node sandbox on the trial code with stub world functions:
-- Whole game script parses (`node --check`), and no new name clashes with an existing one.
-- Pathfinding: a mob behind a 50-tile wall reached its goal through the gap (724 steps); the old straight step stayed stuck at the wall.
-- Noise: warp is deterministic; average shift 4.8 tiles, max 12.3; rivers cover about 2% of lowland; none near Spawn. About 2.7 µs per warp call.
-- WFC: 40 ruins built twice, identical both times, 21 to 31 pieces each, exactly one doorway each, about 4 ms a ruin.
-- ZzFX: samples build and are all finite numbers.
+The game's own harnesses, run on today's main and on this build side by side (jsdom 30; no Chromium here, so run6 is skipped on both and there are no GIFs):
 
-**Not run:** the jsdom harnesses (run3 to run6) and the GIF capture, because jsdom and the Playwright browser aren't installed in this build environment, and installing them needs the owner's OK. The talking Oracle can't be tested headless at all (it needs a real GPU).
+| Harness | main 8af1f52 | this build |
+|---|---|---|
+| run3 (full boot) | green, login 7.9 s | green, login 9.7 s |
+| run4 | 2211 pass, 1 fail | 2210 pass, 2 fail |
+| run5 (branch sweep) | green | green |
+
+- The fail on both is the old emote gate (Living World S2 C), already red on main.
+- The extra fail is `Dark Forest band untouched`, which checks an exact tile count (237760) of the old map. The noise trial reshapes the map, so the count is now 235213. With `noise` off this build passes it (2211 / 1, same as main). This is the map changing on purpose, not a bug; the pinned number needs re-measuring if noise stays.
+- Fixed during testing: ZzFX sounds now count in `sfxPlays` / `sfxLastName` and fall back to the old voice if a browser can't make buffers (4 S8 sound gates were red before). WFC ruins now frame their doorway with two columns and a lintel, so every ruin keeps the gateway piece (run5's coverage gate was red before). The warp is shared between the height and moisture reads, which took login from 12.4 s back to 9.7 s.
+
+Also checked in a Node sandbox: a mob behind a 50-tile wall reaches its goal through the gap with pathfinding and stays stuck without it; WFC ruins are identical on every rebuild, 24 to 34 pieces, exactly one doorway; the warp moves a sample about 5 tiles on average, 12 at most; rivers cover about 1.3% of lowland and never come near Spawn.
+
+The talking Oracle can't be tested headless (it needs a real GPU).
 
 ## Licences
 

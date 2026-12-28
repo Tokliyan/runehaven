@@ -7111,7 +7111,7 @@ const B = { DEEP:0, WATER:1, SHALLOW:2, SAND:3, PLAINS:4, MEADOW:5, FOREST:6, DA
    - a low-frequency river field: where it crosses zero on lowland (plains,
      meadow, forest, dark forest) a thin band becomes WATER, which is wading
      water, not BLOCKED, so no route is cut. Never within the Spawn safe zone. */
-const RT_WARP_AMP = 40;        // TUNABLE: warp strength (moves a sample ~5 tiles on average, ~12 at most)
+const RT_WARP_AMP = 13;        // TUNABLE: warp strength (moves a sample ~5 tiles on average, ~12 at most)
 const RT_WARP_FREQ = 0.012;    // TUNABLE
 const RT_RIVER_FREQ = 0.0016;  // TUNABLE: about one river every 600 tiles
 const RT_RIVER_W = 0.012;      // TUNABLE: river half-width in noise units (about 2-3 tiles)
@@ -7120,21 +7120,27 @@ function rtNoiseInit() {
   if (rtNoiseSeed === worldSeed) return;
   rtNoiseSeed = worldSeed;
   rtWarpN = new FastNoiseLite((worldSeed * 7919 + 13) | 0);
-  rtWarpN.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
+  rtWarpN.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2Reduced);   // the faster of the two
   rtWarpN.SetDomainWarpAmp(RT_WARP_AMP);
   rtWarpN.SetFrequency(RT_WARP_FREQ);
   rtWarpN.SetFractalType(FastNoiseLite.FractalType.DomainWarpProgressive);
-  rtWarpN.SetFractalOctaves(3);
+  rtWarpN.SetFractalOctaves(2);
   rtRiverN = new FastNoiseLite((worldSeed * 104729 + 4049) | 0);
   rtRiverN.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
   rtRiverN.SetFrequency(RT_RIVER_FREQ);
   rtRiverN.SetFractalType(FastNoiseLite.FractalType.FBm);
-  rtRiverN.SetFractalOctaves(2);
+  rtRiverN.SetFractalOctaves(1);
 }
+/* One warp per tile: biomeAt() asks for it once and hands it to elevRaw(),
+   so the height and moisture reads share it (login was 55% slower when each
+   did its own). */
+let rtWarpLastX = NaN, rtWarpLastY = NaN, rtWarpLast = null;
 function rtWarp(tx, ty) {
+  if (tx === rtWarpLastX && ty === rtWarpLastY) return rtWarpLast;
   rtNoiseInit();
   const v = new FastNoiseLite.Vector2(tx, ty);   // the library only warps its own Vector2
   rtWarpN.DomainWrap(v);
+  rtWarpLastX = tx; rtWarpLastY = ty; rtWarpLast = v;
   return v;
 }
 const RT_RIVER_ON = new Set([B.PLAINS, B.MEADOW, B.FOREST, B.DARKFOREST]);
@@ -10747,7 +10753,7 @@ function biomeAt(tx, ty) {
 
   const e = elevRaw(tx, ty);
   let m;
-  if (REPO_TRY.noise) { const w = rtWarp(tx + 999, ty + 999); m = fbm(w.x, w.y, worldSeed + 31); }
+  if (REPO_TRY.noise) { const w = rtWarp(tx, ty); m = fbm(w.x + 999, w.y + 999, worldSeed + 31); }
   else m = fbm(tx + 999, ty + 999, worldSeed + 31);
 
   let b;
@@ -12097,11 +12103,11 @@ function rtWfcRuin(R, dunTag) {
     out.sort((a, b) => Math.hypot(a.x - R.x, a.y - R.y) - Math.hypot(b.x - R.x, b.y - R.y));
     out.length = RT_WFC_MAX_PIECES;
   }
-  /* The doorway: the first empty cell on the ring three cells out, starting
-     from a seeded angle, so it is never inside a wall. */
+  /* The doorway: the first empty cell three cells out on the east or west
+     face, starting from a seeded one, so it is never inside a wall. */
   const ring = [];
   for (let y = 0; y < G; y++) for (let x = 0; x < G; x++)
-    if (Math.max(Math.abs(x - c), Math.abs(y - c)) === 3) ring.push([x, y]);
+    if (Math.abs(x - c) === 3 && Math.abs(y - c) <= 2) ring.push([x, y]);   // east or west face: the lintel spans y
   ring.sort((a, b) => Math.atan2(a[1] - c, a[0] - c) - Math.atan2(b[1] - c, b[0] - c));
   const s0 = Math.floor(hash2(R.x, R.y, worldSeed + 1999) * ring.length);
   let door = ring[s0];
@@ -12110,7 +12116,18 @@ function rtWfcRuin(R, dunTag) {
     if (at(q[0], q[1]) === "e") { door = q; break; }
   }
   const dp = pos(door[0], door[1]);
-  for (const p of out) ruinPieces.push(p);
+  /* The doorway is framed as a stone archway, two columns and a lintel, the
+     same three pieces template 0's gateway uses, so a WFC ruin still has the
+     one landmark players read as "the way in". Anything standing where the
+     arch goes is cleared. */
+  const arch = [
+    { k: "col", x: dp.x + 0.3, y: dp.y - 0.6, hp: 28 },
+    { k: "col", x: dp.x + 0.3, y: dp.y + 0.6, hp: 28 },
+    { k: "lintelY", x: dp.x + 0.3, y: dp.y, z: 28 },
+  ];
+  const clear = out.filter(p => Math.hypot(p.x - dp.x, p.y - dp.y) > 1.1);
+  for (const p of clear) ruinPieces.push(p);
+  for (const p of arch) ruinPieces.push(p);
   ruinPieces.push(Object.assign({ k: "entrance", x: dp.x, y: dp.y }, dunTag));
   rtWfcStats.built++;
   return true;
@@ -31850,7 +31867,12 @@ const AudioEngine = {
     const nowMs = performance.now();
     if (nowMs - (this._sfxLast[name] || -1e9) < SFX_MIN_GAP_MS) return false;
     /* REPO TRIAL: ZzFX voices instead of the hand-built ones. */
-    if (REPO_TRY.sfx && RT_ZZFX[name]) { this._sfxLast[name] = nowMs; return rtPlayZzfx(c, this.sfxGain, name); }
+    /* If ZzFX can't play (an audio stack without buffers), the old voice plays. */
+    if (REPO_TRY.sfx && RT_ZZFX[name] && rtPlayZzfx(c, this.sfxGain, name)) {
+      this._sfxLast[name] = nowMs;
+      sfxPlays++; sfxLastName = name;
+      return true;
+    }
     try {
       const t0 = c.currentTime || 0, out = this.sfxGain;
       const env = (g, start, dur, vol) => {
