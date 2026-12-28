@@ -1,7 +1,8 @@
 /* s4fps.js — the S4 biome's frame cost in real frames per second, on vs off.
    Usage: node debug/s4fps.js [html] [biome] [dayT] [zoom...]
      biome  plains (default) — the PIXEL_BIOMES key to switch on and off,
-            or `all` / `all@<biome>` for every switch at once (slice 9c)
+            or `all` / `all@<biome>` for every switch at once (slice 9c);
+            `at:<x>,<y>` or `all@at:<x>,<y>` stands on one named tile (slice 9d)
      dayT   0..1 world clock, default 0.45 (golden dusk, the slice's GIF hour)
      zoom   one or more view scales to measure at; default "1 1.6"
 
@@ -82,7 +83,16 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
        measured before tonight take the branch they always took. */
     const BN = { plains: B.PLAINS, meadow: B.MEADOW, forest: B.FOREST, darkforest: B.DARKFOREST, sand: B.SAND, coast: B.SAND };
     const want = BN[KEY];
-    if (want === undefined) return { err: 'no biome ' + KEY };
+    /* slice 9d: `at:<x>,<y>` as the biome key stands on one named tile, the
+       same grammar s4cap gained for step 4. The river the `noise` repo trial
+       carves has no PIXEL_BIOMES key of its own, so `all@at:901,1716` is the
+       only way to ask what the whole S4 layer costs ON a river. Validated
+       like s4cap's: a typo must reach the `err` path, never a NaN camera. */
+    const AT = KEY.indexOf('at:') === 0 ? KEY.slice(3).split(',') : null;
+    const atOk = !!AT && AT.length === 2 && Number.isFinite(+AT[0]) && Number.isFinite(+AT[1])
+      && +AT[0] >= 0 && +AT[0] < N && +AT[1] >= 0 && +AT[1] < N;
+    if (AT && !atOk) return { err: 'no spot ' + KEY };
+    if (!AT && want === undefined) return { err: 'no biome ' + KEY };
     /* Slice 7: the "more than 100 of the surrounding 121 tiles" test below is
        unchanged and is still what a spot has to clear. What is new is the
        FALLBACK: SAND is a shore ribbon, so no window anywhere on the map
@@ -94,6 +104,15 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
        meadow, forest, darkforest — the first branch still wins on exactly
        the tile it always picked, so nothing measured before moves. */
     let best = null, bestAny = null;
+    if (atOk) {                                  // one named tile: no search, and the loop below never runs
+      const x = +AT[0], y = +AT[1];
+      let sea = 0;
+      for (let oy = -5; oy <= 5; oy++) for (let ox = -5; ox <= 5; ox++) {
+        const q = biomeAt(x + ox, y + oy);
+        if (q === B.SHALLOW || q === B.WATER || q === B.DEEP) sea++;
+      }
+      best = { x, y, same: sea, sea };
+    }
     for (let r = 4; r < 900 && !best; r += 3) for (let a = 0; a < 72 && !best; a++) {
       const x = Math.round(SPAWN.x + Math.cos(a / 72 * 6.283) * r), y = Math.round(SPAWN.y + Math.sin(a / 72 * 6.283) * r);
       if (biomeAt(x, y) !== want) continue;
@@ -120,7 +139,7 @@ const STUB = fs.readFileSync(path.join(__dirname, 'run6.js'), 'utf8').match(/con
     return { at: best, biome: biomeAt(best.x, best.y), same: best.same, sea: best.sea, dense };
   }, { KEY, DAYT });
   if (spot.err) { console.log(spot.err); await b.close(); process.exit(1); }
-  console.log(`${KEY} spot ${spot.at.x},${spot.at.y}: ${spot.same} of the surrounding 121 tiles are ${KEY === 'coast' ? 'sand' : KEY}` +
+  console.log(`${KEY} spot ${spot.at.x},${spot.at.y}: ${spot.same} of the surrounding 121 tiles are ${KEY.indexOf('at:') === 0 ? 'water' : KEY === 'coast' ? 'sand' : KEY}` +
     (spot.sea === undefined ? '' : ` and ${spot.sea} are open sea`) +
     (spot.dense ? '' : (KEY === 'coast' ? ' — the wettest window on this seed, by s4cap\'s own coast test' : ' — the DENSEST window on this seed, since none reaches the usual 100 (this biome is a ribbon)')));
 

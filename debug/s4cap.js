@@ -41,7 +41,17 @@ const STUB = fs.readFileSync(path.join(__dirname, 'shot.js'), 'utf8').match(/con
        B.WATER — so there was no other way to name its ground. The finder below
        is untouched and still runs for every other spot: its own loop already
        stops as soon as `best` is non-null. */
-    if (SPOT.indexOf('at:') === 0) { const sAt = SPOT.slice(3).split(','); best = { x: +sAt[0], y: +sAt[1] }; }
+    if (SPOT.indexOf('at:') === 0) {
+      const sAt = SPOT.slice(3).split(',');
+      /* Both coordinates must be real numbers on the map. Without this a
+         typo gives { x: NaN, y: NaN }, which is TRUTHY, so the finder's own
+         `if (!best) return { err: ... }` never fires: the capture would run
+         with a NaN camera, write every frame, and print "at":{"x":null}
+         because JSON.stringify turns NaN into null. The printed `at` line is
+         this tool's only provenance record, so it must never be a null. */
+      if (sAt.length === 2 && Number.isFinite(+sAt[0]) && Number.isFinite(+sAt[1])
+          && +sAt[0] >= 0 && +sAt[0] < N && +sAt[1] >= 0 && +sAt[1] < N) best = { x: +sAt[0], y: +sAt[1] };
+    }
     for (let r = 4; r < 900 && !best; r += 3) for (let a = 0; a < 72 && !best; a++) {
       const x = Math.round(SPAWN.x + Math.cos(a / 72 * 6.283) * r), y = Math.round(SPAWN.y + Math.sin(a / 72 * 6.283) * r);
       if (biomeAt(x, y) !== want) continue;
