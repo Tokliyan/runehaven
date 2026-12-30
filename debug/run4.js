@@ -15995,8 +15995,22 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           results.push([`Living World S4: the hooks exist (missing: ${s4Missing.join(', ')})`, false]);
         } else {
           const P4 = W.debugPbInfo();
-          results.push([`Living World S4: the shipped switches are plains and forest ON and the other four OFF until each is approved (read at boot: ${s4Shipped ? JSON.stringify(s4Shipped) : 'none'})`,
-            !!s4Shipped && s4Shipped.plains === true && s4Shipped.forest === true && ['meadow','darkforest','sand','coast'].every(k => s4Shipped[k] === false)]);
+          /* Slice 9e step 3. The owner merged S4 into main on Wed 30 Dec 2026
+             and then set all six switches true BY HAND, so the shipped truth
+             this clause pins is now "all six ON". It went red because it was
+             doing its job, and it asserts NO LESS than it did: it still fixes
+             an exact boolean for every one of the six keys (six exact values
+             before — two true, four false — and six after), and it now also
+             asserts that the object carries EXACTLY those six keys and that
+             every value is a real boolean, neither of which it checked
+             before, so a seventh biome, a renamed key or a truthy non-boolean
+             is caught here for the first time. No switch was moved tonight. */
+          const S4_KEYS = ['plains', 'meadow', 'forest', 'darkforest', 'sand', 'coast'];
+          const s4Keys = s4Shipped ? Object.keys(s4Shipped).sort() : [];
+          results.push([`Living World S4: the shipped switches are all six ON, as the owner set them by hand after the merge of Wed 30 Dec 2026, and the set of switches is exactly the six biomes and nothing else (read at boot: ${s4Shipped ? JSON.stringify(s4Shipped) : 'none'}; keys ${s4Keys.join(',') || 'none'})`,
+            !!s4Shipped && S4_KEYS.every(k => s4Shipped[k] === true) &&
+            s4Keys.length === 6 && S4_KEYS.slice().sort().every((k, i) => s4Keys[i] === k) &&
+            Object.values(s4Shipped).every(v => typeof v === 'boolean')]);
           const S4_EP = 1000000;                       // a fixed worldEpoch, in seconds
           s4Epoch = W.debugSetDayT(null, S4_EP);
           /* Slice 1b: the SEED has to be pinned here for the same reason 1a
@@ -18426,7 +18440,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              one cap of 24 has to hold. Measured at the Sand cell across the
              day and at the zoomed-out view, where the beach comes nearer to
              filling the cap than any other biome measured so far. */
-          let capBadN = 0, probesN = 0, bestN = null, wideN = null, hoursN = [], nightN = [];
+          let capBadN = 0, probesN = 0, bestN = null, wideN = null, hoursN = [], nightN = [], duskN = null;
           if (scell) {
             for (const dt of [0.02, 0.1, 0.25, 0.4, 0.48, 0.6, 0.8]) {
               nDay0 = nDay0 === null ? W.debugSetDayT(dt) : (W.debugSetDayT(dt), nDay0);
@@ -18436,7 +18450,8 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               probesN++;
               if (L.drawnLastFrame !== Math.min(L.candidates, L.cap)) capBadN++;
               hoursN.push(`day ${dt}: ${L.candidates} candidates, ${L.bySpecies.crab} crabs and ${L.bySpecies.gull} gulls drawn`);
-              if (dt >= 0.48) nightN.push(L.candidates);
+              if (dt >= 0.5) nightN.push(L.candidates);
+              if (dt === 0.48) duskN = L.candidates;
               if (!bestN || L.candidates > bestN.cand) bestN = { dt, cand: L.candidates, drawn: L.drawnLastFrame, crab: L.bySpecies.crab, gull: L.bySpecies.gull };
             }
             zoomWasN = W.debugSetZoom(1).zoomTarget === 1 ? 1.6 : null;
@@ -18448,9 +18463,28 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             wideN = { cand: L.candidates, drawn: L.drawnLastFrame, crab: L.bySpecies.crab, gull: L.bySpecies.gull, cap: L.cap, view: W.debugSetZoom(1).viewW | 0 };
             W.debugSetZoom(1.6);
           }
-          results.push([`Living World S4 Sand life: the beach is the most crowded ambient screen in S4 and it still lives inside the module's ONE cap of ${W.debugPbLifeInfo().cap} — over ${probesN} hour probes at the Sand cell ${scell ? scell[0] + ',' + scell[1] : '?'} the drawn count is always min(candidates, cap) (${capBadN} off); ${hoursN.join(' | ')} — both kinds are creatures of the DAY and the beach is empty after dusk (${nightN.join('/')} candidates at 0.48, 0.6 and 0.8), which is pbLifeDayW's default branch, the one the crab and the gull both fall through to; the busiest hour, day ${bestN ? bestN.dt : '?'}, raised ${bestN ? bestN.cand : 0} candidates and drew ${bestN ? bestN.drawn : 0}; and zoomed out to 1.0 (${wideN ? wideN.view : '?'} logical px across, 1.6x the ground) it raises ${wideN ? wideN.cand : 0} of the ${wideN ? wideN.cap : 24} — ${wideN ? wideN.crab : '?'} crabs and ${wideN ? wideN.gull : '?'} gulls — leaving only ${wideN ? wideN.cap - wideN.cand : '?'} places for whatever the beach borders, where the Meadow left 11 and the Forest and Dark Forest more. The two lines that do the culling are pinned`,
+          /* Slice 9e step 2. The clause used to demand ZERO candidates at
+             day 0.48 as well as at 0.6 and 0.8, and that held on the old map
+             only by the luck of which Sand cell the finder picked — with the
+             merge's warped map the finder lands on 1480,2680 and that beach
+             raises 4 candidates at 0.48. The game is right and the gate was
+             wrong: pbLifeDayW's own cut-off is `if (d >= 0.5) return 0`, so
+             0.48 is still DAYTIME and the beach is entitled to creatures
+             there (9d.md, "Four things" item 4). The emptiness is now
+             asserted where the game actually promises it, from d >= 0.5, and
+             asserted on the FUNCTION across nine hours in BOTH directions
+             rather than on three hour probes at one cell — so no future map
+             can make this pass or fail by luck of placement. */
+          const dayWN = [], dayWBadN = [];
+          for (const d of [0.02, 0.25, 0.45, 0.48, 0.49, 0.5, 0.6, 0.8, 0.95]) {
+            const wc = W.pbLifeDayW(1, d), wg = W.pbLifeDayW(3, d);
+            dayWN.push(`day ${d}: crab ${wc.toFixed(2)}, gull ${wg.toFixed(2)}`);
+            if (d >= 0.5 ? !(wc === 0 && wg === 0) : !(wc > 0 && wg > 0)) dayWBadN.push(`day ${d}`);
+          }
+          results.push([`Living World S4 Sand life: the beach is the most crowded ambient screen in S4 and it still lives inside the module's ONE cap of ${W.debugPbLifeInfo().cap} — over ${probesN} hour probes at the Sand cell ${scell ? scell[0] + ',' + scell[1] : '?'} the drawn count is always min(candidates, cap) (${capBadN} off); ${hoursN.join(' | ')} — both kinds are creatures of the DAY and the beach is empty from the cut-off on (${nightN.join('/')} candidates at 0.6 and 0.8, against ${duskN} at 0.48, which is still DAYTIME and entitled to them: pbLifeDayW returns 0 only from d >= 0.5, its default branch, the one the crab and the gull both fall through to, and read off the function itself across nine hours — ${dayWN.join(' | ')} — ${dayWBadN.length} of them off${dayWBadN.length ? ': ' + dayWBadN.join(', ') : ''}); the busiest hour, day ${bestN ? bestN.dt : '?'}, raised ${bestN ? bestN.cand : 0} candidates and drew ${bestN ? bestN.drawn : 0}; and zoomed out to 1.0 (${wideN ? wideN.view : '?'} logical px across, 1.6x the ground) it raises ${wideN ? wideN.cand : 0} of the ${wideN ? wideN.cap : 24} — ${wideN ? wideN.crab : '?'} crabs and ${wideN ? wideN.gull : '?'} gulls — leaving only ${wideN ? wideN.cap - wideN.cand : '?'} places for whatever the beach borders, where the Meadow left 11 and the Forest and Dark Forest more. The two lines that do the culling are pinned`,
             !!scell && probesN >= 7 && capBadN === 0 && !!bestN && bestN.cand > 0 && W.debugPbLifeInfo().cap === 24 &&
-            bestN.crab > 0 && nightN.length === 3 && nightN.every(c => c === 0) &&
+            bestN.crab > 0 && nightN.length === 2 && nightN.every(c => c === 0) &&
+            duskN !== null && dayWN.length === 9 && dayWBadN.length === 0 &&
             !!wideN && wideN.drawn === Math.min(wideN.cand, wideN.cap) && wideN.cand > 0 && wideN.cand <= wideN.cap &&
             wideN.crab > 0 && wideN.gull > 0 &&
             gameScript.indexOf('  if (d >= 0.5) return 0;                                                    // the rest are creatures of the day') > 0 &&
@@ -19882,31 +19916,52 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             gameScript.indexOf('    : (b === B.SHALLOW || b === B.WATER || b === B.DEEP) ? "coast" : null;') > 0 &&
             gameScript.indexOf('    if (b === B.SHALLOW) for (let y = 0; y < T; y++) for (let x = 0; x < T; x++)   // the floor you can see through') > 0]);
 
-          /* ---- COAST 3: the reeds, and the lily pad that cannot grow -----
-             Measured, not changed, and the measurement turned up a fact about
-             the map that no slice before this one had: pbTuftPlan gives a
-             SHALLOW tile REEDS when any cardinal neighbour stands at or above
-             water level and a LILY PAD only when none does — but biomeAt makes
-             a tile SHALLOW in the first place ONLY where a cardinal neighbour
-             is land (the "shallow-water halo where sea touches land" line), so
-             the condition the lily pad waits for is very nearly the negation of
-             the condition that creates its terrain. The sweep below says how
-             nearly, over every SHALLOW tile in a broad scan of the map rather
-             than one window, because that is the only way to find out whether
-             the pad exists at all. Whatever the number, nothing here moves:
-             kind 7 and its three sprites stay in the file, and the fact is
-             REPORTED for the owner, exactly as slice 6 reported that crows
-             cannot live under the Dark Forest's own canopy. DEEP and WATER get
-             no tuft at all — the plan falls through to its [0, 0] default. */
+          /* ---- COAST 3: the reeds, and the lily pad that NOW grows -------
+             REWRITTEN by slice 9e step 2, and the rewrite is about the SCAN,
+             not the threshold. The old walk was
+               tx = 40 + (r * 71) % (NN - 80), ty = 40 + (r * 131) % (NN - 80)
+             with NN = 4000, so the modulus is 3920 and gcd(71, 3920) =
+             gcd(131, 3920) = 1: the PAIR repeats with period exactly 3920, so
+             the walk could only ever touch 3,920 of the 16,000,000 tiles, all
+             on one wrapped diagonal, and r < 400000 walked that same line 102
+             times. Its "2500 SHALLOW tiles scanned across the whole map" was
+             70 DISTINCT tiles counted about 36 times each, and its own
+             `cScanned >= 2500` and `if (cScanned < 20000)` guards were both
+             near-vacuous as a result (9d.md, "Four things" item 1). Slice 8's
+             "0 open shallows of 2500" was "0 of about 70".
+             The scan below is an unbiased GRID — every third tile in both
+             axes inside the same 40-tile margin, 1,708,249 probes, one ninth
+             of the map — so every tile is visited exactly once by
+             construction and the sentence "across the whole map" is true of
+             it. That is 9d's own method, which found 2,381 open shallows and
+             78 lily pads where the diagonal found 5 distinct tiles.
+             What the honest scan shows is that the finding has REVERSED, and
+             it reversed in main, not here: rtRiverAt turns a thin band of
+             lowland into walkable WATER and biomeAt's `if (landNear) b =
+             B.SHALLOW;` puts a halo round it, so a river wide enough to have
+             shallows on both banks produces shallow tiles with water on every
+             cardinal side — the open shallows the lily pad had been waiting
+             for since slice 8. Slice 9c predicted this gate would "turn red
+             for a fix"; it did, and this is the fix being written down.
+             Nothing in the game moves: kind 7 and its three sprites are
+             untouched, and DEEP and WATER still get no tuft at all. */
           let cShoreTiles = 0, cOpenTiles = 0, cReeds = 0, cLilies = 0, cDeepTufts = 0, cScanned = 0;
-          /* SHALLOW is a one-tile halo, about 1.5% of the map, so the walk runs
-             until it has 2500 of them rather than for a fixed number of probes */
-          for (let r = 0; r < 400000 && cScanned < 2500; r++) {
-            const tx = 40 + (r * 71) % (NN - 80), ty = 40 + (r * 131) % (NN - 80);
+          let cProbes = 0, cDeepSeen = 0, cDeepAsked = 0, cMinX = 1e9, cMaxX = -1e9, cMinY = 1e9, cMaxY = -1e9;
+          /* the DISTINCT-tile set is the direct answer to what was wrong with the
+             old walk: it counted 2500 and had visited 70 tiles. Only the SHALLOW
+             tiles go in it, so it holds tens of thousands of keys, not millions. */
+          const cSeen = new Set();
+          const C_STRIDE = 3, C_M = 40;
+          /* every third tile, both axes, inside the margin — visited once each */
+          for (let ty = C_M; ty < NN - C_M; ty += C_STRIDE) for (let tx = C_M; tx < NN - C_M; tx += C_STRIDE) {
+            cProbes++;
             const b = W.biomeAt(tx, ty);
-            if (b === BN.WATER || b === BN.DEEP) { if (cScanned < 20000) cDeepTufts += W.pbTuftPlan(tx, ty, b)[0]; continue; }
+            if (b === BN.WATER || b === BN.DEEP) { cDeepSeen++; if (cDeepAsked < 20000) { cDeepAsked++; cDeepTufts += W.pbTuftPlan(tx, ty, b)[0]; } continue; }
             if (b !== BN.SHALLOW) continue;
             cScanned++;
+            cSeen.add(tx * NN + ty);
+            if (tx < cMinX) cMinX = tx; if (tx > cMaxX) cMaxX = tx;
+            if (ty < cMinY) cMinY = ty; if (ty > cMaxY) cMaxY = ty;
             const plan = W.pbTuftPlan(tx, ty, b);
             let land = false;
             for (let k = 0; k < 4; k++) if (W.heightAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)) >= 0) land = true;
@@ -19914,9 +19969,13 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             else { cOpenTiles++; if (plan[1] === 7) cLilies += plan[0]; }
           }
           const cReedRate = cReeds / Math.max(1, cShoreTiles);
-          results.push([`Living World S4 Coast: the reeds crowd every shore tile there is, and the LILY PAD very nearly cannot grow at all — MEASURED over ${cScanned} SHALLOW tiles scanned across the whole map on this seed, not one window: ${cShoreTiles} of them have land at or above water level on a cardinal side and carry ${cReeds} REEDS, ${cReedRate.toFixed(3)} a tile (the plan gives one above hash 0.5 and a second above 0.8), against ${cOpenTiles} tiles of OPEN shallows (${(100 * cOpenTiles / Math.max(1, cScanned)).toFixed(2)}% of the biome) carrying ${cLilies} LILY PADS. The reason is in biomeAt, not in the plan: a tile only BECOMES shallow where a cardinal neighbour is land (the "shallow-water halo where sea touches land"), which is all but exactly the condition the reed branch tests and the negation of the one the lily waits for — so kind 7, its three sprites and its no-lean key are real, correct and almost unreachable, and the README Coast row's "lily pads" are in the file but hardly ever on the map. Nothing here is changed: the slice measures and REPORTS it, as slice 6 reported that crows cannot live under the Dark Forest canopy. Out past the halo nothing grows at all — every WATER and DEEP tile sampled plans ${cDeepTufts} tufts, because pbTuftPlan has no branch for them`,
-            cScanned >= 2500 && cShoreTiles > 0 && cReeds > 0 && cReedRate > 0.3 && cDeepTufts === 0 &&
-            cOpenTiles < cScanned * 0.02 &&
+          const cProbesWant = Math.ceil((NN - 2 * C_M) / C_STRIDE) * Math.ceil((NN - 2 * C_M) / C_STRIDE);
+          const cSpanX = cMaxX - cMinX, cSpanY = cMaxY - cMinY, cReach = NN - 2 * C_M - C_STRIDE;
+          results.push([`Living World S4 Coast: the reeds crowd every shore tile there is, and main's RIVERS have turned the LILY PAD from unreachable into real — MEASURED on an unbiased GRID, every ${C_STRIDE}rd tile in both axes inside a ${C_M}-tile margin, ${cProbes} probes of a wanted ${cProbesWant} (one ninth of the map), which found ${cScanned} SHALLOW tiles of which ${cSeen.size} are DISTINCT — the old walk counted 2500 and had visited 70 — spread over ${cSpanX} x ${cSpanY} tiles of a reachable ${cReach} x ${cReach}, the shortfall being the open ocean in the outermost tiles, which carries no halo: ${cShoreTiles} of them have land at or above water level on a cardinal side and carry ${cReeds} REEDS, ${cReedRate.toFixed(3)} a tile (the plan gives one above hash 0.5 and a second above 0.8), against ${cOpenTiles} tiles of OPEN shallows (${(100 * cOpenTiles / Math.max(1, cScanned)).toFixed(2)}% of the halo) carrying ${cLilies} LILY PADS. The halo is still overwhelmingly shore, and the reason is still in biomeAt and not in the plan: a sea tile only BECOMES shallow where a cardinal neighbour is land (the "shallow-water halo where sea touches land"), which is all but exactly the condition the reed branch tests and the negation of the one the lily waits for — but rtRiverAt cuts walkable WATER through lowland and biomeAt haloes BOTH its banks, so a river wide enough carries shallow tiles with water on every cardinal side, and kind 7 grows there. Slice 8 reported the pad as "real, correct and almost unreachable" off a scan that was 70 distinct tiles on a wrapped diagonal; this scan is a grid over the whole map and the pad is reachable terrain on it. Out past the halo nothing grows at all — of ${cDeepSeen} WATER and DEEP tiles the grid met, the first ${cDeepAsked} were asked for a plan and returned ${cDeepTufts} tufts between them, because pbTuftPlan has no branch for them`,
+            cProbes === cProbesWant && cScanned >= 2500 && cShoreTiles + cOpenTiles === cScanned &&
+            cSeen.size === cScanned && cSpanX > cReach * 0.85 && cSpanY > cReach * 0.85 &&
+            cShoreTiles > 0 && cReeds > 0 && cReedRate > 0.3 && cDeepSeen > 0 && cDeepAsked === 20000 && cDeepTufts === 0 &&
+            cOpenTiles > 0 && cLilies > 0 && cShoreTiles > cScanned * 0.75 && cOpenTiles < cScanned * 0.25 &&
             gameScript.indexOf('    if (land) return [h > 0.5 ? 1 + (h > 0.8 ? 1 : 0) : 0, 6];') > 0 &&
             gameScript.indexOf('    return [h > 0.965 ? 1 : 0, 7];') > 0 &&
             gameScript.indexOf('    for (let k = 0; k < 4; k++) { const nh = heightAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)); if (nh >= 0) land = true; }') > 0 &&
