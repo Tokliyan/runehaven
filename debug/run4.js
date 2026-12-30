@@ -18188,7 +18188,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
         const nHooks = ['debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugPbLifeInfo', 'debugSetDayT', 'debugWorldSeedSet',
           'debugSetPlayer', 'debugSetCam', 'debugSetForge', 'debugForgeInfo', 'debugSettingsInfo', 'setSetting', 'biomeAt',
           'pbTuftSprite', 'pbTreeSprite', 'pbPropSprite', 'pbTexGen', 'pbTuftColors', 'pbTuftPlan', 'pbTreeKind', 'pbSandRipple',
-          'pbTreeSize', 'pbLifeBuild', 'pbLifeFits', 'pbAirSpawn', 'pbTn', 'windFrame', 'pbSprite', 'forgeSprite',
+          'pbTreeSize', 'pbLifeBuild', 'pbLifeFits', 'pbLifeDayW', 'pbAirSpawn', 'pbTn', 'windFrame', 'pbSprite', 'forgeSprite',
           'creatureSprite', 'hash2', 'pbFrameStart', 'featureTypeAt', 'debugSetZoom', 'nightAlpha', 'debugSetWeather', 'debugWeatherInfo', 'debugLifeAt', 'groundCacheReset'];
         const nMissing = nHooks.filter(k => typeof W[k] !== 'function');
         if (nMissing.length) {
@@ -19956,7 +19956,10 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           for (let ty = C_M; ty < NN - C_M; ty += C_STRIDE) for (let tx = C_M; tx < NN - C_M; tx += C_STRIDE) {
             cProbes++;
             const b = W.biomeAt(tx, ty);
-            if (b === BN.WATER || b === BN.DEEP) { cDeepSeen++; if (cDeepAsked < 20000) { cDeepAsked++; cDeepTufts += W.pbTuftPlan(tx, ty, b)[0]; } continue; }
+            /* every 40th ocean tile, not the first 20,000: the map's rim is all
+               ocean, so taking them in order sampled a band across the top rather
+               than the sea, and the old diagonal at least crossed the map */
+            if (b === BN.WATER || b === BN.DEEP) { cDeepSeen++; if (cDeepSeen % 40 === 0 && cDeepAsked < 20000) { cDeepAsked++; cDeepTufts += W.pbTuftPlan(tx, ty, b)[0]; } continue; }
             if (b !== BN.SHALLOW) continue;
             cScanned++;
             cSeen.add(tx * NN + ty);
@@ -19970,16 +19973,17 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           }
           const cReedRate = cReeds / Math.max(1, cShoreTiles);
           const cProbesWant = Math.ceil((NN - 2 * C_M) / C_STRIDE) * Math.ceil((NN - 2 * C_M) / C_STRIDE);
-          const cSpanX = cMaxX - cMinX, cSpanY = cMaxY - cMinY, cReach = NN - 2 * C_M - C_STRIDE;
-          results.push([`Living World S4 Coast: the reeds crowd every shore tile there is, and main's RIVERS have turned the LILY PAD from unreachable into real — MEASURED on an unbiased GRID, every ${C_STRIDE}rd tile in both axes inside a ${C_M}-tile margin, ${cProbes} probes of a wanted ${cProbesWant} (one ninth of the map), which found ${cScanned} SHALLOW tiles of which ${cSeen.size} are DISTINCT — the old walk counted 2500 and had visited 70 — spread over ${cSpanX} x ${cSpanY} tiles of a reachable ${cReach} x ${cReach}, the shortfall being the open ocean in the outermost tiles, which carries no halo: ${cShoreTiles} of them have land at or above water level on a cardinal side and carry ${cReeds} REEDS, ${cReedRate.toFixed(3)} a tile (the plan gives one above hash 0.5 and a second above 0.8), against ${cOpenTiles} tiles of OPEN shallows (${(100 * cOpenTiles / Math.max(1, cScanned)).toFixed(2)}% of the halo) carrying ${cLilies} LILY PADS. The halo is still overwhelmingly shore, and the reason is still in biomeAt and not in the plan: a sea tile only BECOMES shallow where a cardinal neighbour is land (the "shallow-water halo where sea touches land"), which is all but exactly the condition the reed branch tests and the negation of the one the lily waits for — but rtRiverAt cuts walkable WATER through lowland and biomeAt haloes BOTH its banks, so a river wide enough carries shallow tiles with water on every cardinal side, and kind 7 grows there. Slice 8 reported the pad as "real, correct and almost unreachable" off a scan that was 70 distinct tiles on a wrapped diagonal; this scan is a grid over the whole map and the pad is reachable terrain on it. Out past the halo nothing grows at all — of ${cDeepSeen} WATER and DEEP tiles the grid met, the first ${cDeepAsked} were asked for a plan and returned ${cDeepTufts} tufts between them, because pbTuftPlan has no branch for them`,
+          const cSpanX = cMaxX - cMinX, cSpanY = cMaxY - cMinY, cReach = (Math.ceil((NN - 2 * C_M) / C_STRIDE) - 1) * C_STRIDE;
+          results.push([`Living World S4 Coast: the reeds crowd every shore tile there is, and main's RIVERS have turned the LILY PAD from unreachable into real — MEASURED on an unbiased GRID, every ${C_STRIDE}rd tile in both axes inside a ${C_M}-tile margin, ${cProbes} probes of a wanted ${cProbesWant} (one ninth of the map), which found ${cScanned} SHALLOW tiles of which ${cSeen.size} are DISTINCT — the old walk counted 2500 and had visited 70 — spread over ${cSpanX} x ${cSpanY} tiles of a reachable ${cReach} x ${cReach}, the shortfall being the open ocean in the outermost tiles, which carries no halo: ${cShoreTiles} of them have land at or above water level on a cardinal side and carry ${cReeds} REEDS, ${cReedRate.toFixed(3)} a tile (the plan gives one above hash 0.5 and a second above 0.8), against ${cOpenTiles} tiles of OPEN shallows (${(100 * cOpenTiles / Math.max(1, cScanned)).toFixed(2)}% of the halo) carrying ${cLilies} LILY PADS. The halo is still overwhelmingly shore, and the reason is still in biomeAt and not in the plan: a sea tile only BECOMES shallow where a cardinal neighbour is land (the "shallow-water halo where sea touches land"), which is all but exactly the condition the reed branch tests and the negation of the one the lily waits for — but rtRiverAt cuts walkable WATER through lowland and biomeAt haloes BOTH its banks, so a river wide enough carries shallow tiles with water on every cardinal side, and kind 7 grows there. Slice 8 reported the pad as "real, correct and almost unreachable" off a scan that was 70 distinct tiles on a wrapped diagonal; this scan is a grid over the whole map and the pad is reachable terrain on it. Out past the halo nothing grows at all — of ${cDeepSeen} WATER and DEEP tiles the grid met, every 40th was asked for a plan up to a cap of 20,000 — ${cDeepAsked} of them, reaching the cap ${(100 * 40 * 20000 / Math.max(1, cDeepSeen)).toFixed(0)}% of the way through the sea — and they returned ${cDeepTufts} tufts between them, because pbTuftPlan has no branch for them`,
             cProbes === cProbesWant && cScanned >= 2500 && cShoreTiles + cOpenTiles === cScanned &&
             cSeen.size === cScanned && cSpanX > cReach * 0.85 && cSpanY > cReach * 0.85 &&
             cShoreTiles > 0 && cReeds > 0 && cReedRate > 0.3 && cDeepSeen > 0 && cDeepAsked === 20000 && cDeepTufts === 0 &&
-            cOpenTiles > 0 && cLilies > 0 && cShoreTiles > cScanned * 0.75 && cOpenTiles < cScanned * 0.25 &&
+            cOpenTiles > 0 && cLilies > 0 && cShoreTiles > cScanned * 0.90 && cOpenTiles < cScanned * 0.10 &&
             gameScript.indexOf('    if (land) return [h > 0.5 ? 1 + (h > 0.8 ? 1 : 0) : 0, 6];') > 0 &&
             gameScript.indexOf('    return [h > 0.965 ? 1 : 0, 7];') > 0 &&
             gameScript.indexOf('    for (let k = 0; k < 4; k++) { const nh = heightAt(tx + (k === 0) - (k === 1), ty + (k === 2) - (k === 3)); if (nh >= 0) land = true; }') > 0 &&
-            gameScript.indexOf('    if (landNear) b = B.SHALLOW;') > 0]);
+            gameScript.indexOf('    if (landNear) b = B.SHALLOW;') > 0 &&
+            gameScript.indexOf('  if (REPO_TRY.noise && rtRiverAt(tx, ty, b, dS)) b = B.WATER;') > 0]);
 
           /* ---- COAST 4: the FISH, the DRAGONFLY and the gull's sea ------
              The coast carries two ambient kinds of its own and borrows half
