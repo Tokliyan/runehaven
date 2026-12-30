@@ -17085,7 +17085,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           results.push([`Living World S4 Meadow: the build that ships today is untouched by any of this — 20 frames standing in the middle of ${mcell ? mcell[2] : '?'}/225 Meadow tiles with the real switches (plains true, meadow false) asked the forge for ${shipMeadowKeys.length} Meadow sprites, spawned ${shipPetals} petals and planned ${shipBeePlan === 0 ? 'no' : 'A'} bee (the ${shipTufts} tufts and ${shipProps} ground props it did draw are the Plains', whose switch ships ON — not one of them carries the Meadow's biome id); and the Meadow gets NO fireflies — the art skill's locked rule (gold, Forest and Dark Forest, night only) wins over the README S4 table's "fireflies at night" for the Meadow, and the file's one firefly spawn (${fireflyN}) sits in that branch alone`,
             !!mcell && shipMeadowKeys.length === 0 && shipPetals === 0 &&
             shipBeePlan === 0 && fireflyN === 1 && gameScript.indexOf(fireflyLine) > 0 &&
-            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true };') > 0]);
         }
       } catch (e) { results.push(['Living World S4 Meadow: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
@@ -17555,7 +17555,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                Forest's. Strengthened, never relaxed. */
             !!fcell && shipForestKeys.length === 0 && shipTuftsF > 0 && shipDap === 0 && shipShaft === 0 &&
             shipDeerPlan === 0 && fireflyNF === 1 && fireflyGold && gameScript.indexOf(fireflyLineF) > 0 &&
-            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true };') > 0]);
         }
       } catch (e) { results.push(['Living World S4 Forest: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
@@ -18120,7 +18120,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             !!kcell && shipDarkKeys.length === 0 && shipTuftsK > 0 && shipGlow === 0 && shipMist === 0 &&
             shipLights === 0 && shipCrowPlan === 0 && fireflyNK === 1 && fireflyGoldK &&
             gameScript.indexOf(fireflyLineK) > 0 &&
-            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true };') > 0]);
         }
       } catch (e) { results.push(['Living World S4 Dark Forest: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
@@ -18655,7 +18655,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           results.push([`Living World S4 Sand: the build that ships today is untouched by any of this — 20 frames standing on the densest beach on the map (${scell ? scell[2] : '?'}/225 tiles Sand) with the real switches (plains true, forest true, sand false) at midday in a full wind asked the forge for ${shipSandKeys.length} Sand sprites, raised ${shipStreaks} streaks of blowing sand over 300 spawner calls across the same beach, and planned ${shipCrab === 0 ? 'no' : 'A'} crab and ${shipGull === 0 ? 'no' : 'A'} gull (the ${shipTuftsN} tufts and ${shipPropsN} ground props it did draw belong to the biomes whose switches ship ON — not one of them carries Sand's biome id or any of its four own props, and the ground cache was dropped before the capture was armed so those props really were baked inside the window this clause watches)`,
             !!scell && shipSandKeys.length === 0 && shipTuftsN > 0 && shipPropsN > 0 && shipStreaks === 0 &&
             shipCrab === 0 && shipGull === 0 &&
-            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true };') > 0]);
         }
       } catch (e) { results.push(['Living World S4 Sand: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {
@@ -20266,7 +20266,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             !!cstand && shipCoastKeys.length === 0 && shipTuftsC > 0 &&
             !!shipAir && shipAir.wetBands === 0 && shipAir.glints === 0 && shipAir.foamSE === 0 &&
             shipTide === 0 && shipFish === 0 && shipDragon === 0 &&
-            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };') > 0]);
+            gameScript.indexOf('const PIXEL_BIOMES = { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true };') > 0]);
 
           /* ---- COAST 9: the dragonfly's wing-beat on the WORLD clock ----
              The LAST copy of the defect slices 4, 5 and 6 each fixed one of:

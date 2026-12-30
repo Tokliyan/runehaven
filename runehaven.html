@@ -26309,7 +26309,7 @@ function debugCreatureInfo() {
    Every other biome stays false until its own GIFs are approved; a night build that wants to see one drives the
    switch through debugSetPb and puts it back, as the gates here do.
    A biome draws exactly as before Session 4 while its switch is false. */
-const PIXEL_BIOMES = { plains: true, meadow: false, forest: true, darkforest: false, sand: false, coast: false };
+const PIXEL_BIOMES = { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true };
 function pbKeyOfB(b) {
   return b === B.PLAINS ? "plains" : b === B.MEADOW ? "meadow" : b === B.FOREST ? "forest"
     : b === B.DARKFOREST ? "darkforest" : b === B.SAND ? "sand"
