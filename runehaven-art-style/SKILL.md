@@ -37,6 +37,7 @@ Core traits of the target look:
 ```
 Deep water    #2c5a72 / #295570
 Shallow water #43859e / #40819a
+Shallow halo  #6fb0c4 / #6daec2
 Sand          #e6d5a0 / #e0cf98
 Plains        #8fb562 / #89b05c
 Meadow        #a3c470 / #9dbf6a
@@ -49,9 +50,643 @@ Lava          #ff7a3c / #f97438
 Ruins         #bcb4a2 / #b6ae9c
 ```
 
+**`Shallow halo` is a shipped v8 addition to this locked palette, named here for
+the first time (slice 9c, owner's answer to `docs/nightly/8.md` decision 7, Sun 27
+Dec 2026).** The three water rows map to the game's `B` enum as: `Deep water` is
+`B.DEEP`, `Shallow water` is `B.WATER`, and `Shallow halo` is `B.SHALLOW` — the
+band `biomeAt` puts between `B.WATER` and the land, whose `PAL` comment has called
+it "+ shallow-water halo" since v8. It is live in `main`, not an S4 addition. Read
+a `#6fb0c4` in the water as this entry, not as palette drift. Both of its values
+are read off `PAL` in `runehaven.html`; the alt shades on the rows above it are
+this skill's own older numbers, which drifted from the file (the 2026-08-21
+entry records that for Deep water). Nothing in that older drift is changed here.
+
 Flat-face shading formula: side faces are the top colour darkened by a multiplier (~0.72 for the "SW-facing" face catching less light, ~0.55 for the "SE-facing" face in full shadow). Keep this ratio consistent across ALL objects (terrain, trees, rocks, buildings) so the whole world reads under one consistent light source.
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
+
+### 2026-12-25 (Living World S4 — SAND and DARK FOREST follow-ups, round 2, daily slice 7c) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.sand` and `PIXEL_BIOMES.darkforest` both ship **false** and
+nothing here is in `main`. This is not a biome either — it is the owner's
+seven answers of Mon 21 Dec 2026 to the seven decisions `docs/nightly/7b.md`
+raised, turned into code. Before/after GIFs are `docs/nightly/sand7c-day.gif`,
+`sand7c-full.gif`, `darkforest7c-mist.gif` and a fourth diagnostic one,
+`darkforest7c-mist-proof.gif`; BEFORE in all four is the branch head this
+slice started from, not main. The full report is `docs/nightly/7c.md`.
+
+**Seven answers, and every number in them is the owner's but one.** The
+exception is named below.
+
+- **The blowing-sand bar scales with the wind.** 7b's flat 0.33 moved the
+  DESKTOP as well as the phone: at Wind motion Full the sweep went from 182
+  streaks on 13 of 24 instants to 325 on 24 of 24 — not more sand at once, the
+  cap of 14 held, but sand blowing all the time. `pbAirStreakBar()` is **0.42
+  at Full, 0.33 at Low, linear in `WIND.amp` between**. Measured
+  deterministically over the real gust field, 24 fixed instants and 81 tiles:
+  **452 of 1944 tile-instants** can raise sand at Full against **1258** under
+  7b's flat bar — 35.9% of its reach. The real spawner agrees: Full 227 on 17
+  of 24, Low 10 on 1 of 24, Off none.
+- **A sand streak over the SEA comes down onto it.** The datum is
+  `pbLifeSurfZ`, not `groundZ` — the same number on every tile at or above
+  ground level, `-HZ` over water, so one call closes the sea half of 7.md R2
+  and the land half does not move by a bit.
+- **And it EASES onto a new datum** instead of stepping. `PB_AIR_STREAK_ZTAU`
+  0.15 s, the owner's number, plus a hard per-frame ceiling
+  `PB_AIR_STREAK_ZSTEP` **1.6 px — the one number this slice chose** — because
+  an 0.15 s ease alone cannot promise the owner's 2 px bound at the main
+  loop's own `dt` clamp of 0.05 s, where 16 px eased is 5.33 px in a frame.
+  Largest frame-to-frame z move: **1.600 px at 60, 30 and 20 fps alike**,
+  against 7b's whole 16 px. **What it costs, and it is the old defect in slow
+  motion:** 7b's assignment was never wrong in POSITION, only discontinuous;
+  the ease is continuous and wrong in position for the whole settling window,
+  so a streak crossing onto a tile one step up is briefly drawn INSIDE the
+  slope again. A 16 px step takes **0.400 s** to come within 1 px at 60 fps
+  and a streak crosses a tile every 0.17-0.27 s, so over broken ground it never
+  quite arrives.
+- **The Dark Forest's mist freezes WHERE IT IS at Wind motion Off**, at each
+  cell's own phase, not at the shared `CYC * 0.5` pin 7b used. Toggling Full to
+  Off at one instant changes **nothing**: same 21 puffs, same 9.4362 of drawn
+  alpha, all 84 ellipses in the same places, 0.00% against the owner's 5% bar.
+  It then stays still across a whole world-day. **Reduce motion keeps 7b's pin
+  by instruction** — it is an accessibility setting, not a look setting.
+  **The drift is frozen as a VECTOR**: freezing its length alone left every
+  bank swinging round its own birthplace as the live wind veered (up to 1.25
+  rad off its base), which a gate caught and reading did not. Slice 7b could
+  not have had this bug: its pin makes `dr` exactly zero.
+- **A correction to 7b's "1.6x foggier".** Measured on what is DRAWN rather
+  than on `env`, Reduce motion is **1.09x the alpha per puff and fewer puffs**,
+  not 1.6x: the lowest-env cells never reach the screen, since `env < 0.06`
+  drops the bank and `lv < 1` drops the puff.
+- **The ripple set is unchanged**, as asked: four crest orientations, 7.1554
+  art px pitch.
+- **The ripple direction carries no `cos` or `sin`.** `PB_SAND_RIP_B` holds
+  the eight h-values where the old argmax changed its answer; `pbSandRipple`
+  compares one hash against them. **It costs no look change at all** — checked
+  against the real argmax at 40,000 evenly spaced h, and by the fresh-context
+  review at 2,000,000 random h, at +/-3 ulps either side of every boundary and
+  on 20,000 real seeds: zero disagreements. Every seed keeps the vector it had,
+  and the cross-engine divergence class is gone. `i & 7` wraps the top bucket,
+  which is load-bearing: `hash2` divides by 2^32 - 1, so h can be exactly 1.0.
+- **The gull gets its lift back.** `2.8 * Math.sin(Math.PI * cyc / 1.4)`, the
+  owner's formula. Peak **2.8000 px** against 7b's taper's 0.700, **0.0000 px
+  at both ends** of the 1.4 s burst, peak at **cyc 0.700** — the middle — so
+  the bird rises through the first half of its flap and settles through the
+  second instead of descending through the whole back half. Largest
+  frame-to-frame step over a whole 8.5 s cycle: **0.1945 px** against the
+  owner's 0.5. **One limit:** that bar is frame-rate conditional, because the
+  half-sine's peak rate is 8.983 px/s and the gull reads the unclamped wall
+  clock — it breaks below about **18 fps**, where the streak's 2 px bar was
+  deliberately made unconditional.
+- **Cost.** Real frames per second, interleaved on/off: Sand **x0.935 at zoom
+  1.0 and x0.985 at the 1.6x default**, Dark Forest **x1.059 and x1.050**,
+  limit 1.15. Nothing here adds a draw; blowing sand at Full costs LESS than
+  last night, because the bar went back up. Cold chunks, reported not gated:
+  Sand 7.70 ms (texture 4.90), Dark Forest 7.30 (5.30); warm 1.58 and 1.40.
+- **Gates.** run4 2243 -> **2248 PASS / 1 FAIL**, run6 35 -> 34 PASS / 1 FAIL
+  under load and **35 PASS / 0 FAIL** on a clean re-run, run3 and run5 clean.
+  Six new clauses, five UPDATED and none relaxed (7b-1, 7b-2, 7b-5, 7b-6 and
+  SAND 6 all pin lines this round moves; each asserts the new truth and keeps
+  its own measurement). **run4's one red is NOT this slice's and was proved so
+  rather than assumed**: a baseline run of the branch head this slice started
+  from failed the same single clause and nothing else, 2242 PASS / 1 FAIL.
+  **13 mutations run, 13 caught**, 11 by a MEASUREMENT; the one pin-only is
+  explained in the report. One clause was strengthened because the mutation
+  pass walked through it: 7c-1 wrote the two bars into its own arithmetic and
+  then asserted the answer — the same shape slice 7b caught in its ripple
+  clause — and reads them off the code now.
+- Do not reintroduce: a blowing-sand bar that does not scale with `WIND.amp`
+  (one bar for every setting moves the desktop when you aim at the phone); a
+  streak datum that reads 0 over water; a z correction that steps rather than
+  eases, or an ease with no per-frame ceiling (the two bounds are not the same
+  requirement); a mist freeze that pins every cell at one shared phase, or one
+  that freezes the drift's length while leaving its direction live; a Reduce
+  motion branch that looks like the Wind-Off branch — they are an accessibility
+  setting and a look setting and the owner has said they may differ; a ripple
+  direction picked by an argmax over `Math.cos`/`Math.sin`, or a bucket index
+  without the `i & 7` wrap; a gull flap term that is non-zero at either end of
+  its burst.
+
+(Correction to the entry below, from slice 7c on Mon 21/Thu 24 Dec 2026. In
+the SLICE 7b entry: the blowing-sand bar is **no longer a flat 0.33** — it
+scales with `WIND.amp`, 0.42 at Full and 0.33 at Low, so "the desktop moved
+too" is **fixed**; the streak that ignores the ground is now fixed **over
+water as well as land**, and the 16 px pop it introduced is **gone**, traded
+for a lag; the gull's peak lift is **2.8 px again**, not 0.700, and it no
+longer descends through the back half of its flap; "about 1.6x more mist,
+perfectly uniform" at Wind motion Off is **no longer true** — Off freezes each
+cell at its own phase now, and the measured gap was never 1.6x on what is
+drawn; and `pbSandRipple`'s `cos`/`sin` argmax is **gone**, with every seed
+keeping the vector it had. Everything else in that entry stands.)
+
+### 2026-12-24 (Living World S4 — COAST AND WATER, daily slice 8) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.coast` ships **false** and nothing here is in `main`: the sea in
+the game today is exactly main's. The sixth and last forged biome of S4, and
+the one night of the six that is mostly a repair — four of the five coast notes
+the 1a review left on 2026-11-24, fixed with a gate each, plus the last copy of
+the ambient-life clock bug. Report and five GIFs: `docs/nightly/8.md`,
+`docs/nightly/coast-*.gif`.
+
+- **The tide stops running onto the bank.** The bright foam line sits 0.08 of a
+  tile out in the water and that inset is SHIPPED art, so it did not move; the
+  swash is clamped instead. `PB_AIR_TIDE_RUN` 0.04 caps the RUN-UP (the retreat
+  keeps its full `PB_AIR_TIDE_A` 0.12). One tile of inward offset is 19.677 px
+  perpendicular to the shore edge, so the line's centre sat 0.787 px onto the
+  bank for 26.8% of every 14 s cycle before tonight — the fixed defect **foam on
+  the grass of vertical shores**, dormant behind the switch. Measured over 420
+  shore tiles: the centre now reaches the edge 0 times.
+- **No foam on the south and east shores** (the locked rule, the owner's answer
+  3 of Sun 20 Dec 2026). `pbDrawWaterExtras` had been laying two strokes along
+  every south and east edge, where the land stands IN FRONT of the water and a
+  stroke lands on the bank — the "white L-brackets" Gauntlet S2 R3 removed from
+  `render()`. Both strokes are gone and so is everything that existed only for
+  them: `pbAirSeg`, both segment batches, both foam palettes, `PB_AIR_LV`.
+  `st.foamSE` stays as the counter that proves it holds at 0. The wet-sand band
+  on those edges stays — the rule is about foam.
+- **The tide's screen offsets snap to whole backing pixels** (`pbAirSnapD`),
+  like everything else in the air module. It snaps the DELTA, not the point, so
+  a zero offset is still exactly zero and the shipped surf has not moved.
+- **The wet band travels with the line above it.** Under the north and west foam
+  it was pinned to the tile edge while the bright line moved up to 2.4 px up the
+  beach; it takes the same swash offset now.
+- **The dragonfly's wing is on the world clock** (`pbLife_Ts * 19.2`, the same
+  rate as the old `pbLife_T / 52`). This was the LAST copy of the defect slices
+  4, 5 and 6 each fixed one of — the bee, the deer, the crow. Every frame of
+  every ambient creature in the module is now a pure function of the world clock
+  and the tile hash, which is what the ambient-life pillar asks for.
+- **What the coast is, measured.** One switch covers THREE terrain ids (SHALLOW,
+  WATER, DEEP) and so three ground textures, 4, 3 and 3 colours of the 40
+  allowed; only SHALLOW carries the floor you can see through, which is why it
+  is the busiest at 12.2% of its art pixels against WATER's 2.9% and DEEP's
+  1.7%. It is the only forged biome with NO tree AND no ground prop. Its reeds
+  and lily pads are the only tufts in the game drawn in another biome's palette
+  (the Meadow's), which is how a water plant reads green against blue with no
+  new entry, and the lily pad is the only tuft kind whose lean frame is folded
+  to 0 — a pad floats, it has no blade to bend.
+- **The lily pad very nearly cannot grow, and nothing was changed about it.**
+  `pbTuftPlan` wants a SHALLOW tile with NO cardinal land neighbour, but
+  `biomeAt` only makes a tile SHALLOW where a cardinal neighbour IS land. Over
+  2500 SHALLOW tiles scanned across the map: 2500 shore, 0 open, 0 lily pads,
+  1534 reeds. Reported for the owner, as slice 6 reported that crows cannot
+  live under the Dark Forest's canopy.
+- **Absent and reported, never invented:** the README Coast row's floating weed,
+  wooden pier stubs and shells (no `coast` key in `PB_PROP_P` at all) and its
+  shoreline tree reflections (the only reflection in the game is the Tower's,
+  which is v8 and shipped).
+- **Cost.** Real frames per second at the shoreline, interleaved on/off in one
+  session: **x1.038** at zoom 1 and **x1.013** at 1.6, limit 1.15. Canvas
+  operations x1.041 baked and x1.023 with the forge off. 46 sprites bake at
+  0.08 ms each, 33 colours at most. A warm shoreline ground chunk is 1.21 ms;
+  the cold one is **4.90 ms**, inside the 6 ms budget, and it is the only cold
+  chunk in S4 that may generate three ground textures at once — it generated
+  3 in 3.20 ms.
+- **Gates.** run4 2234 -> **2243 PASS / 0 FAIL** (nine new, COAST 1-9), run6
+  33 -> **35 PASS / 0 FAIL**, run3 and run5 clean (1366 coverage draws). **13
+  mutations, 13 caught.** Two gates above this slice were UPDATED and neither
+  relaxed, each with its reason in the file: slice 1a's surf clause now pins
+  `pbAirSnapD` and measures the DRAWN point against the world-space one
+  quantised to the backing grid, and slice 7b's mist clause pins the tide
+  through `pbAirTide`'s whole body rather than one expression.
+- **One real defect the fresh-context review caught and this slice fixed:**
+  snapping each screen axis on its own moves the swash off the shore edge's
+  normal by up to 0.671 px at view scale 1, which was more than the margin
+  `PB_AIR_TIDE_RUN` 0.06 left — at a view scale near 1.1364 the foam line's
+  centre landed ON the edge. The clamp is 0.04 now and the gate measures the
+  drawn line over 61 view scales instead of the pre-snap number.
+- **Known and reported, not fixed** (all in `docs/nightly/8.md` with numbers):
+  the clamp fixes the line's CENTRE, so 0.413 px of the 2.4 px stroke still
+  reaches past the edge onto the bank's cliff FACE — making that zero needs a
+  0.019 clamp (no swash at all) or a move of the shipped inset, which wants its
+  own slice; the one-sided clamp flat-tops the swash, so the waterline parks for
+  about 27% of each cycle while the band under it keeps changing; snapping per
+  tile puts a ~0.9 px kink in the band about every 4 tiles; the south and east
+  wet bands still carry no tide offset; and `PAL[B.SHALLOW]` `#6fb0c4` is a
+  shipped addition to this skill's locked palette (the skill's "Shallow water
+  #43859e" is this file's `B.WATER`) that the palette block does not yet name.
+- Do not reintroduce: a foam stroke on a south or east shore; a swash that
+  carries the bright line's centre past the shore edge; a tide offset that is
+  not on the backing-pixel grid; a wet band pinned to the tile edge while the
+  line above it moves; a creature frame driven by `pbLife_T` rather than the
+  world clock.
+
+### 2026-12-21 (Living World S4 — SAND and DARK FOREST follow-ups, daily slice 7b) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.sand` and `PIXEL_BIOMES.darkforest` both ship **false** and
+nothing here is in `main`: the beach and the Dark Forest in the game today are
+exactly main's. This slice is not a biome — it is the owner's nine answers of
+Sun 20 Dec 2026 to the questions slices 5, 6 and 7 raised, turned into code.
+Before/after GIFs are `docs/nightly/sand7b-*.gif` and
+`docs/nightly/darkforest7b-mist*.gif`, and BEFORE in all five is the branch
+head this slice started from, not main — both switches are false, so main
+would have shown the owner his own beach rather than what his answers did. The
+full report is `docs/nightly/7b.md`.
+
+**Six changes, every one of them the owner's own number or formula.** Nothing
+here was designed by the night.
+
+- **The gull stops snapping.** `pbLifeStepGull`'s flap lift was `cyc * 2`,
+  which ramped to 2.800 logical px over the 1.4 s burst and then vanished in
+  the single frame `flap` went false — a 2.8 px drop on a bird 64-92 px up,
+  once every 8.5 s, with its shadow jumping with it. It is
+  `cyc * 2 * Math.max(0, 1 - cyc / 1.4)`, the owner's own taper. Measured over
+  a whole cycle at 1/30 s: largest frame-to-frame step **0.0900 px** against
+  his bar of 0.5, where the same measurement read 2.800 before. Note what the
+  taper costs, because "taper" and "remove" are not the same thing: peak lift
+  falls from 2.800 px to **0.700 px** at `cyc` 0.7, and the gull now descends
+  through the second half of its own flap. That is the owner's formula
+  verbatim; a half-sine would taper at both ends and keep the lift.
+- **A sand streak rides the ground — the land half of it.** Its `z` was
+  absolute and nothing re-based it, so a streak crossing a slope was drawn
+  about 14 px inside it. The spawn offset is kept as `zo` and both the spawn
+  and every step read `groundZ` at the streak's current tile. **The sea half
+  of that defect is NOT fixed and the code says so**: `groundZ` is
+  `max(0, heightAt) * HZ`, so it reads 0 over water where this module's own
+  water datum is `pbLifeSurfZ`'s `-HZ`, and a streak out over the sea sits
+  exactly where it always did. The owner's instruction names `groundZ`, and
+  putting streaks down on the water is a look change. And the fix has a price
+  of its own: `groundZ` is a step function of the whole tile, so `z` now moves
+  **HZ = 16 px in one frame** when a streak crosses a height boundary, which
+  it does several times in its 0.7-1.4 s life. The 2.8 px pop on the gull was
+  removed and a 16 px pop on the streak was accepted, by instruction.
+- **The beach stops reading like fabric.** The ripple phase's divisor is **32**
+  against the old 12, so the period is **7.1554 art px** (4.4721 logical, about
+  five across a 44-px tile top) against 2.68 art px / 1.68 logical, at which a
+  ripple LINE could not survive quantisation and all that was left was a
+  stipple on a fixed diagonal lattice. The trough band stays at the owner's
+  0.11. The wobble is untouched at `* 22` and the same number quietly fixes it
+  too: over the divisor it was **1.83 full periods** of jitter, which displaced
+  a crest past its neighbours instead of bending it, and at 32 it is **0.69**,
+  so a crest bends. Looked at magnified before and after: spaced crests where
+  there was a stipple.
+- **The ripples are this WORLD's.** They ran along the world -y axis on every
+  beach on every seed. `pbSandRipple` takes the same base angle `windFrame`
+  starts from, `hash2(worldSeed | 0, 17, 9931) * 6.2832`, and nothing that
+  moves — no clock, no live `WIND` read — projects it into the axes the
+  texture is really laid in (`pbGroundTex` hands the pattern an unrotated
+  `DOMMatrix`, so art px run along SCREEN x and y, not world x and y) and picks
+  the nearest of **eight whole-number vectors, all of length sqrt(20)**, so the
+  pitch is identical on every seed and only the angle moves. It stays baked in
+  the ground chunk cache; nothing is redrawn per frame. Over eight seeds: five
+  distinct directions, stable on re-asking, five distinct textures, tiling
+  holds for all eight candidates. **Two limits, both reported:** eight vectors
+  are four crest orientations, so a crest can sit up to **26.57 deg** off
+  square (measured worst over twelve seeds, 23.56); and it is square to the
+  wind's BASE, while the live wind wanders up to **+/-1.25 rad** off that base
+  (mean deviation 34.1 deg, over 45 deg for 30.5% of the time), so the crests
+  are square to the wind on average and not at every moment. Set-once is the
+  owner's own choice and is what keeps the texture baked.
+- **Blowing sand reaches the phone.** The spawner's bar is **0.33** against
+  0.42. At Wind motion Low, the phone default, a clear sky peaks at
+  `0.550 * 0.5 * 1.3 = 0.3573` and so used to miss by 15% with no escape hatch,
+  because a beach never has weather. Measured over a whole 232 s wind cycle:
+  Low raises **36 streaks on 3 of 24 instants** where it raised none, and Off
+  still raises none, structurally — `WIND.amp` is 0 there and `pbAirSpawn`
+  returns on that line before it reaches the bar. **The desktop moved too and
+  the owner did not ask for that:** at Full the same sweep raises **325
+  streaks on 24 of 24 instants** against slice 7's 182 on 13 of 24. Peak alive
+  is 14 either way, the cap, so what changed at Full is how OFTEN sand is
+  blowing, not how much at once. A bar that scaled with `WIND.amp` would have
+  moved Low without touching Full; 0.33 flat is the owner's number.
+- **The Dark Forest's mist stops at Wind motion Off.** `f.still` is
+  reduce-motion only, so Off left the drift at the 0.05 base — 53% of Full, not
+  zero — and the 96 s bank cycle kept re-rolling every puff. A local
+  `frz = still || !WIND.amp` freezes the drift and the bank clock. **It also
+  thickens the mist, and that is reported rather than tuned:** freezing pins
+  every cell's `age` at `CYC * 0.5`, so `env` is 1.0 in every cell at once
+  where it averages 2/pi across staggered cells at Full — about **1.6x more
+  mist, perfectly uniform**, and every bank re-rolls its position on the way
+  in rather than parking where it stood. That is the shape the reduce-motion
+  branch already had, which is why it was kept.
+
+**The three the same owner answer says to LEAVE MOVING at Off are untouched
+and pinned so a later night cannot quietly freeze them**: the coast tide, the
+Forest's dapple and its light shafts. Reduce motion still stops everything.
+
+- **Cost.** Real frames per second, interleaved on/off in one session:
+  Sand **x0.939 at zoom 1.0 and x1.079 at the 1.6x default**, Dark Forest **x1.074 and x1.045**, limit 1.15. In
+  deterministic canvas operations (run4) the Sand is x0.939/1.079 by frame rate (run4's canvas-operation figure is unchanged by this slice: the ripple is the same per-art-pixel test with a different constant) baked. The
+  ripple change is free by construction — the same per-art-pixel test with two
+  different constants, inside the same baked texture — and the mist change
+  removes work at Off rather than adding it.
+- **Gates.** run4 2229 -> **2234 PASS / 0 FAIL**, run6
+  33 -> 33 PASS / 0 FAIL (run twice), run3 and run5 clean. Five new clauses, two UPDATED and neither
+  relaxed: SAND 2 used to assert "the ripples do not turn with the wind" and
+  SAND 6's table had a row asserting ZERO streaks at Low — both were true of
+  the code slice 7 measured and both are exactly what the owner answered, so
+  each asserts the new truth and asserts MORE than it did (SAND 2 now proves
+  tiling for all eight candidates as well as this world's; SAND 6's Low row now
+  asserts a positive, the harder half, with every other row unchanged).
+  **13 mutations run, 13 caught**, 10 of them by a MEASUREMENT rather than a
+  pinned line; the three pin-only ones are each explained in the report.
+  Three clauses were strengthened because the mutation pass walked through
+  them: the ripple clause was computing its pitch from a number written into
+  the gate, the streak clause never called the real spawner, and when it did it
+  stood on a beach at ground level, where an absolute z and a ground-relative
+  one are the same number.
+- Do not reintroduce: a ripple phase whose period does not divide the 192-px
+  tile (the eight candidates are whole-number vectors for exactly this reason);
+  a ripple direction that reads the LIVE wind rather than the world's base
+  angle, which would take the texture out of the chunk cache; clearing the
+  WHOLE texture cache on a world reset, which makes the shipped build
+  regenerate two textures that do not depend on the seed; a streak whose z is
+  absolute; an ambient frame picked from `pbLife_T` instead of the world clock;
+  freezing the tide, the dapple or the light shafts at Wind motion Off.
+
+(Corrections to the two entries below, from slice 7b on Sun 20/Mon 21 Dec
+2026. Both still describe code the owner has since asked to change, and this
+file is what the next session reads before it reads the code, so read these
+six lines with them. In the SAND entry: the ripple period is **7.1554 art px**,
+not 2.68 — the divisor is 32; the wobble is **0.69 of a period**, not 1.83; the
+blowing-sand bar is **0.33**, not 0.42, and blowing sand DOES now reach Wind
+motion Low; and "the ripples never turn with the wind / their crests run
+exactly along the world -y axis on every beach on every seed" is **no longer
+true** — the direction is chosen once per world from the wind's base angle. The
+gull's 2.800 px altitude drop is **fixed** (largest step now 0.0900 px), and
+the streak that ignores the ground is fixed **over land only**, not over water.
+In the DARK FOREST entry: "Wind motion: Off does not stop the ground mist" is
+**fixed** — it stops drifting and stops re-forming, and it also becomes about
+1.6x thicker and uniform while it is off. Everything else in both entries
+stands.)
+
+### 2026-12-20 (Living World S4 — SAND, daily slice 7) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.sand` ships **false** and nothing here is in `main`: the beach in
+the game today is exactly main's. Before/after GIFs for the owner are in
+`docs/nightly/sand-*.gif` (day, dusk, night, a wind closeup, the beach's real
+border and an honest border against main as it ships); the full slice report is
+`docs/nightly/7.md`. The owner flips the switch after he has seen them.
+
+**`runehaven.html` is byte-for-byte unchanged by this slice**, and that is the
+headline rather than an omission. Slices 4, 5 and 6 each carried one repair —
+the bee's wing clock, the deer's bolt clock, the crow's wing-beat clock — and
+this one carries none, because **both of the Sand's creatures were already on
+the world clock**. The review found plenty; every actionable item is dead code
+in shared or shipped paths, a tunable number, or a change to how the biome
+moves, and the slice's own instruction is *the texture reads like fabric:
+report, do not redraw.*
+
+What the forged Sand is, with the switch on:
+- **A ribbon, not a field, and almost everything follows from that.** Sand is
+  **4.66%** of the land, it exists only where water is within two tiles
+  (`featureTypeAt` turns inland sand into ROCK), and the **densest 11x11
+  window anywhere within 900 tiles of spawn holds 51 of 121**. Every tool in
+  `debug/` that hunts for a biome asks for more than 100 and so cannot find
+  this one; both `s4cap.js` (which has a `coast` spot that can) and
+  `s4fps.js` (which gained a densest-window fallback) are dealt with in the
+  report.
+- **The cheapest ground in the game and the brightest.** `pbTexGen(B.SAND)`
+  is **four colours** against the Dark Forest's 7, the Plains' 12 and the
+  Forest's and Meadow's 14, mean luminance **199.7** against the Plains'
+  162.2, and it covers only **18.3%** of the tile so `pbTone` and the flat
+  top still read through. Three of its four colours come off `PAL[B.SAND]`
+  `#e6d5a0` through `pbMix` — the best ratio in S4; the fourth, `#f8f0d6`,
+  is a literal, as the Plains' pebbles and the Meadow's flowers are.
+- **It is the only forged ground that is a FIELD rather than a scatter**:
+  every one of the 192x192 art pixels is tested against a travelling ripple
+  phase instead of having marks dropped on it. And **it tiles**, proved not
+  assumed: the phase's linear part leaves remainder 0 across the tile and the
+  wobble on top is `pbTn`, which wraps on both axes — 0 mismatches over 128
+  probes. There is no seam down a long run of beach.
+- **Why it reads like fabric, with the numbers.** The phase advances
+  `(2, 4) / 12` per art pixel, so its period perpendicular to the ripple is
+  **2.68 art px — 1.68 logical px, 26 periods across one 44-px tile top,
+  smaller than a shell prop.** The dark band is 11% of that, **0.29 of a
+  pixel**: at that pitch a ripple *line* cannot exist and what survives
+  quantisation is a stipple of single dark pixels on a fixed diagonal
+  lattice, each very often with a light pixel beside it — a 16.5% luminance
+  step repeating every 1.68 px. The wobble makes it worse, not better: at
+  `* 22` it is **1.83 full periods** of jitter, so crests are displaced past
+  their neighbours rather than bent. And the Sand branch is the **only**
+  forged ground that never calls `patch()`, so there is no structure at all
+  above the ripple pitch — which is why there are no "dune lines" either.
+- **Dune grass that knows where the dunes are.** `pbTuftPlan` gives Sand the
+  DUNEGRASS kind and no other kind ever, and asks for `hash > 0.55` beside a
+  grass biome against `hash > 0.95` away from one. Measured: **0.434 tufts a
+  tile at the grass edge against 0.036 on the open beach, a factor of 12** —
+  the sharpest spatial rule in S4, because the others sort tufts by kind and
+  this one decides whether a tuft exists. It also **fits its box**: 8.48
+  against `PB_TUFT_BOX`'s +/-9 over the three real variants, where the
+  Forest's fern reaches 10.31 and is clipped.
+- **No tree at all.** `pbTreeKind` returns `null` for Sand over 2,000 hashes
+  spanning its whole domain, so the README Sand row's "palm-like coast trees"
+  and "beach boulders" do not exist. Reported, never invented.
+- **Two creatures, which no other biome has**: the CRAB on the ground, three
+  forged frames, scuttling **sideways** along world `(+1, -1)` which is
+  straight along the screen; and the GULL in the air off `pbLifeWingGrid`.
+  Both are of the DAY — the beach is empty after dusk — and **the beach is
+  the most crowded ambient screen in S4**: at zoom 1.0 it raises **22 of the
+  module's 24**, leaving two places for whatever it borders, where the Meadow
+  left eleven.
+- **Blowing sand**, the second of S4's only two wind-borne particles. Swept
+  over a whole 232 s cycle of the wind's breath: **182 streaks at Full on 13
+  of 24 instants**, never over the cap of 14, and **none at Low, in rain, in
+  fog, at Off or with the switch off**.
+- **Cost.** Real frames per second at the Sand spot, interleaved on/off in
+  one session: **x0.967 at zoom 1.0 and x1.009 at the 1.6x default**, limit
+  1.15. In deterministic canvas operations (run4): x1.002 baked and x1.000
+  with the forge off. The cheapest of the five biomes, and structurally so —
+  there is no tree to replace and no light layer, so it adds 24 leaning tufts
+  and a pattern fill and takes nothing away. A warm ground chunk bakes in
+  1.14 ms (1.50 worst); the first, cold chunk, which also generates the whole
+  texture (3.10 ms of it), took **4.30 ms** against the 6 ms budget — inside
+  it, where the Dark Forest's 8.50 was not.
+- **Known problems, none fixed in this slice** (all measured in
+  `docs/nightly/7.md`): **blowing sand never appears at Wind motion Low**,
+  the phone default — the gate wants 0.42 and a clear sky at half amplitude
+  reaches 0.3575, with no escape hatch because **a beach never has weather**
+  (`weatherTypeFor` returns `"clear"` for `B.SAND` on every roll), ash
+  reaches only 0.390 and the one strength that does clear it, snow's 0.4875,
+  falls on ROCK and PEAK alone. **The ripples never turn with the wind** and
+  their crests run **exactly along the world -y axis** on every beach on
+  every seed, while the streaks travel along `WIND.dx/dy`, so for about half
+  the wind's drift the sand blows *along* the crests instead of across them.
+  **A gull's altitude drops 2.800 px in one frame** at the end of every flap
+  burst, once every 8.5 s, and its shadow jumps with it. **A sand streak
+  ignores the ground under it** — its `z` is absolute and never re-based on
+  `groundZ`, and it covers 3-8 tiles in its life off a beach at most five
+  wide, so it ends up floating over the sea or buried in a slope. **The
+  crab's facing is planned, stored, loaded and then discarded** (the stepper
+  passes a literal `1`, and `flip = false` would stop it mirroring anyway).
+  **`pbTuftDraw`'s `b === B.SAND ? pbTuftColors(B.PLAINS)` arm is 100% dead**
+  — the dune-grass branch is all literals, which makes dune grass the one
+  tuft whose tones are not derived from `PAL[b]`, and leaves its gust-band
+  sheen flat at the extreme lean where every other grass brightens. **The
+  claw wave is one art pixel.** **Blowing sand blows at night** although the
+  README says days. And **four guards on this biome cannot fail**:
+  `arenaFloorAt` returns 0 for every non-PLAINS biome, and `pbGroundProps`
+  duplicates its only call site's switch — both halves proved by mutations
+  that leaked nothing when either was removed alone.
+- **Gates.** run4 2221 -> **2229 PASS / 0 FAIL**, run6 31 -> **33 PASS / 0
+  FAIL**, run3 and run5 clean (1366 coverage draws). **14 of 18 mutations
+  caught**, and the four misses are each explained in the report rather than
+  papered over: one mutated a bake-time cost the per-frame clause cannot see
+  by design (its per-frame equivalent IS caught), and two removed one half
+  each of a doubly-guarded switch (removing both IS caught). Two clauses were
+  strengthened, never relaxed. **Gate integrity:** counts only rose, no gate
+  silenced, no threshold moved; the seven deleted lines in `git diff --
+  debug/` are comment prose in one block, checked to contain no part of any
+  assertion.
+- **A correction to slice 6.** That slice recorded run4's S2 emote clause as
+  reproducible, three runs out of three. Tonight's baseline on this branch,
+  taken before a line was written, was **2221 PASS / 0 FAIL** — it passed,
+  and passed in all four full runs. It is flaky, not reproducible. A fourth
+  flaky clause turned up too, `v58 C/D`, red once and green otherwise.
+- Do not reintroduce: a Sand tuft keyed without its biome (its key is the
+  only thing separating it, since its colours are literals); a forged tree on
+  sand; a ripple phase whose period does not divide the 192-px tile; an
+  ambient frame picked from `pbLife_T` instead of the world clock; changing
+  where the Sand's tufts or props stand.
+
+### 2026-12-15 (Living World S4 — DARK FOREST, daily slice 6) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
+`PIXEL_BIOMES.darkforest` ships **false** and nothing here is in `main`: the
+Dark Forest in the game today is exactly main's. Before/after GIFs for the
+owner are in `docs/nightly/darkforest-*.gif` (day, dusk, night, a wind
+closeup, a darkforest-plains border, plus two extras explained below); the
+full slice report is `docs/nightly/6.md`. The owner flips the switch after he
+has seen them.
+
+The slice's own instruction about this biome was "the roots look scribbly:
+report, do not redraw", and nothing about how the Dark Forest looks moved.
+What it is, with the switch on:
+- **A floor with no grass in it at all.** `pbTexGen(B.DARKFOREST)` is the one
+  forged ground in the file that lays **no blades** — the Plains draws 820,
+  the Meadow 1000, the Forest 520, this one none. It is bare dark earth in
+  two tones broken up by a moss pass, crossed by 26 sinuous root strokes and
+  dusted with 40 grains of needle grit: **7 colours**, the fewest of any
+  forged ground, against the 40 allowed. **"Near-black soil" is a measured
+  fact**: its painted mean is **53.9 of 255** over 7,846 painted art px,
+  **below its own palette entry's 68.7**, where the Forest's 112.2 sits at
+  near parity with its own 118.0. It is also the one biome whose **moss
+  lightens** — `pbMix(base, 1.22, -0.2)` against the Forest's
+  `pbMix(base, 0.84, -0.4)` — which is what reads as wet sheen on near-black
+  earth.
+- **The sparsest undergrowth in the game, and all of it dead.**
+  `pbTuftPlan` gives the Dark Forest `[h > 0.82 ? 1 : 0, 4]` — one kind and no
+  fallback. Kind 4 is **DEADGRASS**, dead blades and a thorn shoot, which a
+  sweep of every biome id confirms `pbTuftPlan` hands to this biome and to no
+  other. Measured: **0.192 tufts a tile against the Forest's 0.280 (x0.69)**, both
+  from the same whole-map sample tonight (slice 5 measured the Plains at
+  0.555 the same way), and **100.0% of them deadgrass**.
+- **Two tree kinds of its own**, `gnarl` and `darkpine` at 38% / 62%, which
+  `pbTreeKind` hands to no other biome, both carrying the faint knot-glow
+  `#9fe8c4` the README's Dark Forest row asks for. **This is the one biome
+  where "three heights" is true of the trees that really stand**: `DARKFOREST_H_T`
+  grows a tree above hash 0.24 while `pbTreeSize` buckets at 0.45 and 0.75, so
+  the 380 trees measured split **27% / 45% / 28%** — where the Forest's
+  smallest height is 5.3% and every Plains and Meadow tree is the largest.
+- **The thickest ground props in the file**, `PB_PROP_P.darkforest` 0.13 a
+  tile (measured 12.45%) against the Forest's 0.1 / 10.08%: roots twice,
+  glowshrooms, bones, thorns and a dead log, all baked into the ground chunk.
+  **16.0% of them are the glowshrooms** the night's lights hang on.
+- **Crows, and only in the clearings.** The crow is the one kind
+  `pbLifeFits` gives this biome, and unlike the deer its habitat does not
+  reach past its own biome. It is a real forged sprite (10 of them: two
+  ground frames and three air frames, both ways round), unlike the Meadow's
+  bee. **Measured and reported, not changed: the densest 15x15 Dark Forest
+  window on the harness seed (192 of 225 tiles) raises NO crow at all,
+  because 0 of its 192 tiles pass `pbLifeOpen`** — a crow needs all six tiles
+  in front of it clear of anything that grows, and this is the densest forest
+  in the game by owner decision (the 2026-10-13 exception, 47.9% tree tiles).
+  Crows belong to the Dark Forest's clearings. Where one really stands, the
+  cap behaves: 10 candidates, 10 drawn, all 10 crows at the busiest hour.
+- **The three layers that get BRIGHTER as the sun goes down** — the only part
+  of S4 that does. Glow mushrooms breathing on the floor (4 in view, cap 24),
+  the cool lights they become in `collectLights()`'s list once it is dark (0
+  by day, 4 at night), and the ground mist that parts around you (18 puffs by
+  day, 21 at night, cap 54). The biome's own dapple is the rare one —
+  `hash2(tx, ty, 3301) < 0.03` against the Forest's `< 0.11` — and it goes
+  out at night like the Forest's.
+- **Repaired tonight:** a crow's wing-beat in the air came from `pbLife_T`,
+  the rAF timestamp, in **both** of its flights — the burst out and the way
+  home — so two clients watching the same crow cross the same clearing at the
+  same world moment drew its wings on different beats of the four-frame cycle.
+  It is the world clock's now, `((pbLife_Ts * 10.5) | 0)`, same rate
+  (1000 / 95), same `+ i` flock stagger, same look. **This is the third biome
+  running to find this identical defect** — slice 4 fixed the bee's wings,
+  slice 5 the deer's bolt, and both named `pbLifeStepDragon` as the last copy
+  while missing the crow's two. Only the dragonfly's survives, and it is the
+  coast slice's. `pbLife_T` stays in `pbLifeStepCrow` by design: the burst is
+  a local reaction and its whole timeline is this tab's own clock; only the
+  frame the wing is drawn on moved.
+- **Known problems, none fixed in this slice** (all measured in
+  `docs/nightly/6.md`): **"Wind motion: Off" does not stop the ground mist** —
+  `f.still` is reduce-motion only, so the drift falls to 0.050 tiles a second
+  (53% of Full, not zero) and the 96-second bank cycle keeps fading banks in
+  and re-rolling every puff; this is the same design call the owner has
+  already reserved about the tide (coast note 2) and about the Forest's
+  dapple (slice 5), and one answer settles all three. **The Dark Forest's
+  dapple is painted in the Forest's warm amber** though the code's own comment
+  says "the Dark Forest's, rare, is cold" — both kinds share one `pbAirDap`
+  bucket set, so there is structurally nowhere for a second colour, and the
+  dark branch gets only `a *= 0.55`. **The mushroom pulse never reaches the
+  night's emissive add** — `pbAirGlowP` feeds only `L.a`, which the additive
+  teal pass ignores, so at night the glow each mushroom casts is constant and
+  only the hole it cuts in the darkness breathes. **The glow cap is applied in
+  chunk-scan order, not by distance**: glowshrooms are 2.17% of tiles, so a
+  solid screen holds about 41 against the cap of 24 and which 17 go unlit is
+  decided by ascending chunk order. **The glow rings and the mist are the only
+  Dark Forest layers not snapped to whole backing pixels** (`pbAirSnapX/Y`
+  exist and are called at exactly one site in the file, the coast's glints) —
+  the same class slice 5 recorded for the Forest's light. **Almost every tone
+  is a literal, not derived from `PAL[B.DARKFOREST]`** — 4 of the texture's 5,
+  all of deadgrass, all of gnarl and darkpine, the props, the mist palette and
+  the glow rings — worse here than the Forest's literals because more of the
+  biome is literal. **`gnarl`'s variant hash collides with `broad` and
+  `birch`**: `pbTreeDraw`'s stream is `hash2(v * 13 + kind.length, ...)` and
+  all three names are five characters, so the Dark Forest's six gnarl looks
+  are silhouette-identical to the Forest's six broad-leaf looks, only
+  recoloured. **gnarl is not bare-limbed** as its README row asks — it gets
+  the densest nine-lobe canopy mode. **Cobwebs and "pale eyes in the dark"
+  do not exist anywhere in the file**, and hanging moss is on gnarl only
+  though darkpine is 62% of the biome's trees — the same shape as slice 4's
+  hay bales. And **every root in the biome fans to the right**
+  (`a = (r(i) - 0.5) * 2.4`, so `cos(a) >= 0.362` always, with no mirrored
+  variant), which is the arithmetic behind the slice's own "scribbly".
+- **Cost, and the one number over budget.** Real frames per second at the
+  Dark Forest spot, interleaved on/off in one session
+  (`debug/s4fps.js darkforest 0.45`): **x1.019 at zoom 1.0 and x1.037 at the
+  1.6x default**, limit 1.15. In deterministic canvas operations (run4):
+  **x0.686** baked, x1.008 worst case with the forge off — the forged Dark
+  Forest is cheaper than the live art it replaces, as the Plains, Meadow and
+  Forest all were. A warm Dark Forest ground chunk bakes in **1.36 ms** (1.80
+  worst) against the 6 ms budget. **The first, cold chunk took 8.50 ms, of
+  which 6.70 ms is generating the texture — the first S4 ground bake to go
+  OVER the 6 ms budget**, against the Meadow's 3.40 and the Forest's 4.10.
+  The recipe reports the cold chunk rather than gating it, and the gate does
+  not gate it, but the number is here because it is the biggest of the four:
+  this is the only biome whose texture evaluates a value-noise lookup for
+  every one of its 192x192 art pixels before the 26 root walks on top. It is
+  paid once per world, so in practice it is one dropped frame on first
+  entering the biome.
+- **Gates.** run4 2211 -> **2220 PASS / 1 FAIL**, run6 29 -> **31 PASS / 0
+  FAIL**, run3 and run5 clean (1366 coverage draws) — the count rose by
+  exactly the 9 and 2 clauses this slice added. run4's one FAIL is the
+  pre-existing S2 emote clause and the proof is a full run4 on the branch head
+  BEFORE a line of this slice was written: 2211 PASS / 1 FAIL, same clause.
+  **Correction to slices 4 and 5, which both called it a flake: tonight it
+  failed three runs out of three** — the baseline and both post-change runs —
+  so in this container it is reproducible, not intermittent, and it deserves
+  a day session rather than another night's footnote. All nine of this
+  slice's clauses passed in both post-change runs.
+  run6's Colosseum frame-rate clause did not fire tonight. 115 Dark Forest
+  sprites bake for real in 0.71 ms average (p95 1.60), 0 null, 0 bad — though
+  the dearest of them uses exactly 40 colours, the cap itself.
+  **14 of 15 mutations caught**; the one that was not is recorded with its measured headroom rather
+  than papered over — the whole-frame 1.15x perf comparison cannot see a
+  regression inside the live light layers smaller than about 15,500 canvas
+  operations a frame, because at the measured spot the Dark Forest's live
+  layers are 4 glow mushrooms and 21 mist puffs against a 33,000-operation
+  frame. **Gate integrity:** count only rose, no gate silenced, no threshold
+  moved, zero deleted lines in `git diff -- debug/`, and the only
+  `runehaven.html` change is the crow's two wing-beat lines and the comment
+  that explains them.
+- Do not reintroduce: an ambient frame picked from `pbLife_T` instead of the
+  world clock (this is the third biome running); a Dark Forest tuft keyed
+  without its biome; deadgrass handed to any other biome; changing where the
+  Dark Forest's trees, tufts or props stand, or thinning its owner-approved
+  density; a gradient anywhere in the forged ground.
+
+(Correction to the entry below: it says `PIXEL_BIOMES.forest` ships false and
+nothing of it is in `main`. Not any more — the owner approved the Forest GIFs
+on Tue 15 Dec 2026 and `forest: true` is in `main`, so the shipped switch set
+is now plains true, forest true and everything else false.)
 
 ### 2026-12-14 (Living World S4 — FOREST, daily slice 5) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.forest` ships **false** and nothing here is in `main`: the Forest

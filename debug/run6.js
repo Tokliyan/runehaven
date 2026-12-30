@@ -651,6 +651,328 @@ const STUB = `
       avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
   }
 
+  /* ---- 11. Living World S4: the DARK FOREST through the REAL forge ------
+     Slice 6, the same shape as blocks 8, 9 and 10 and measured the same way.
+     run4 proves the Dark Forest's keys, its near-black texture, its crow,
+     its glow and mist and its budgets without a canvas; these are the
+     figures that need a real one: what a Dark Forest sprite actually comes
+     out as (the DEADGRASS undergrowth, the gnarl-and-darkpine mix in three
+     heights, the five woodland props and the CROW, which like the deer
+     really does go through the forge), and what a Dark Forest ground chunk
+     actually costs to bake. The Dark Forest's switch is put back to false
+     and the switches that really ship (plains and forest true) are
+     restored after it. */
+  {
+    const r = await p.evaluate(() => {
+      const out = { n: 0, nulls: [], bad: [], ms: [], maxC: 0, minSolid: 1e9, cache: null, gc: null, tex: null, crow: null, dark: null };
+      const scan = (e) => { const d = e.cv.getContext('2d').getImageData(0, 0, e.W, e.H).data, cols = new Set(); let bad = 0, solid = 0, sum = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] && d[i + 3] !== 255) bad++; if (d[i + 3] === 255) { solid++; sum += (d[i] + d[i + 1] + d[i + 2]) / 3; cols.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); } } return { bad, solid, cols: cols.size, mean: solid ? sum / solid : 0 }; };
+      const freeBudget = () => { pbLeft = 1e9; pbMsLeft = 1e9; pbTreeLeft = 1e9; pbTreeMsLeft = 1e9; pbForceLeft = 1e9; pbBackoffUntil = 0; };
+      const take = (name, mk) => { freeBudget(); const t0 = performance.now(); const e = mk(); out.ms.push(performance.now() - t0); out.n++;
+        if (!e) { out.nulls.push(name); return null; }
+        const q = scan(e); out.maxC = Math.max(out.maxC, q.cols); out.minSolid = Math.min(out.minSolid, q.solid);
+        if (q.bad || q.cols > FORGE_MAX_COLORS || q.solid < 4) out.bad.push(`${name}: ${q.bad} partial, ${q.cols} cols, ${q.solid} solid`);
+        return q; };
+      PIXEL_BIOMES.plains = false; PIXEL_BIOMES.forest = false; PIXEL_BIOMES.darkforest = true;
+      groundCacheReset(); pbTuftLists.clear(); forgeCache.clear(); forgeCachePx = 0;
+      pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+      const px = pbPx();
+      /* the Dark Forest's one tuft kind: DEADGRASS (4), its undergrowth,
+         which pbTuftPlan hands to no other biome — 3 variants x 5 lean
+         frames. Its own measured darkness is recorded beside it: a dead
+         blade is near-black where a Forest fern is green. */
+      const tuftMeans = [];
+      for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++) {
+        const q = take(`tuft 4/${v}/${k}`, () => pbTuftSprite(4, v, k, B.DARKFOREST, px));
+        if (q) tuftMeans.push(q.mean);
+      }
+      /* its trees: gnarl and darkpine, the two kinds pbTreeKind gives no
+         other biome, x 3 heights x 2 variants x 5 lean frames */
+      for (const kind of ['gnarl', 'darkpine']) for (let sb = 0; sb < 3; sb++) for (let v = 0; v < 2; v++) for (let k = -2; k <= 2; k++)
+        take(`tree ${kind}/${sb}/${v}/${k}`, () => pbTreeSprite(kind, sb, v, k, px, false));
+      /* and its ground props (the list names roots twice, so the five
+         distinct kinds are taken once each) */
+      for (const kind of ['roots', 'glowshrooms', 'bones', 'thorns', 'deadlog']) for (let v = 0; v < 6; v++)
+        take(`prop ${kind}/${v}`, () => pbPropSprite(kind, v, px, true));
+      /* THE CROW. Like the deer and unlike the Meadow's bee it really is a
+         forged sprite: pbLifeMakeDef has a CROW branch, so all five of its
+         frames bake for real both ways round — two on the ground from
+         pbLifeCrowGrid (stand and peck) and three in the air from
+         pbLifeWingGrid (up, level, down), which is what PB_LIFE_FLAP
+         indexes. The crow takes no variant, so v is 0. */
+      const crowN0 = out.n;
+      for (let fr = 0; fr < 5; fr++) for (const face of [0, 1])
+        take(`crow ${fr}/${face}`, () => pbLifeSprite(PB_LIFE_CROW, fr, face, 0));
+      out.crow = { n: out.n - crowN0, pal: PB_LIFE_PAL.crow.K,
+                   wing: /pbLifeWingGrid\(0, fr - 2\)/.test(pbLifeMakeDef.toString()),
+                   flap: JSON.stringify(PB_LIFE_FLAP) };
+      out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
+      /* THE DARK FOREST GROUND CHUNK BAKE. The Dark Forest is a narrower
+         band than the Forest, so the scan keeps the best 15x15 window it
+         sees rather than demanding a fixed 200 of 225. */
+      let pc = null;
+      for (let r2 = 0; r2 < 9000; r2++) {
+        const tx = 60 + (r2 * 71) % (N - 120), ty = 60 + (r2 * 131) % (N - 120);
+        let n = 0;
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (biomeAt(tx + dx, ty + dy) === B.DARKFOREST) n++;
+        if (!pc || n > pc[2]) pc = [tx, ty, n];
+        if (n >= 200) break;
+      }
+      out.gc = { chunks: 0, cold: -1, avg: -1, max: -1, tiles: GC_TILES, at: pc };
+      if (pc) {
+        debugSetPlayer({ x: pc[0], y: pc[1] }); debugSetCam(pc[0], pc[1]);
+        groundCacheReset(); camOffset();
+        /* the texture is generated lazily by the first Dark Forest tile that
+           asks for it, so the COLD chunk below carries the whole of
+           pbTexGen. Reported, never gated (the biome recipe's step 4). */
+        pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+        const cx0 = Math.floor(pc[0] / GC_TILES), cy0 = Math.floor(pc[1] / GC_TILES);
+        let cv = null; const gms = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          freeBudget();
+          const t0 = performance.now();
+          cv = gcBake(cx0 + dx, cy0 + dy, cv) || cv;
+          gms.push(performance.now() - t0);
+        }
+        const warm = gms.slice(1);
+        out.gc.chunks = gms.length; out.gc.cold = gms[0];
+        out.gc.avg = warm.reduce((a, b) => a + b, 0) / warm.length;
+        out.gc.max = Math.max.apply(null, warm);
+        out.tex = { gen: pbStats.texGen, ms: pbStats.texMs };
+      }
+      /* the forged floor against the biome it borders, from the REAL
+         textures: "near-black soil" as a measured number */
+      const texMean = (b) => { const t = pbTexGen(b); let s = 0, n2 = 0;
+        for (let i = 0; i < t.length; i += 4) if (t[i + 3]) { s += (t[i] + t[i + 1] + t[i + 2]) / 3; n2++; } return { mean: n2 ? s / n2 : 0, px: n2 }; };
+      const dk = texMean(B.DARKFOREST), fo = texMean(B.FOREST);
+      out.dark = { dfMean: dk.mean, dfPx: dk.px, fMean: fo.mean,
+                   tuftMean: tuftMeans.length ? tuftMeans.reduce((a, b) => a + b, 0) / tuftMeans.length : -1 };
+      PIXEL_BIOMES.darkforest = false; PIXEL_BIOMES.plains = true; PIXEL_BIOMES.forest = true;   // back to the switches that ship
+      groundCacheReset(); pbTuftLists.clear();
+      return out;
+    });
+    const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
+    const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
+    console.log(`S4 Dark Forest scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; crow sprites ${r.crow && JSON.stringify(r.crow)}; ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms; darkness ${r.dark && JSON.stringify(r.dark)}`);
+    results.push([`Living World S4 Dark Forest forge (run6): every Dark Forest scenery sprite bakes for real — ${r.n} deadgrass tuft, gnarl-and-darkpine tree, woodland-prop and CROW sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M. Like the deer and unlike the Meadow's bee the Dark Forest's own creature really does go through the forge: ${r.crow ? r.crow.n : 0} crow sprites, five frames both ways round — two on the ground and three in the air from pbLifeWingGrid (${r.crow && r.crow.wing}), which is what PB_LIFE_FLAP ${r.crow && r.crow.flap} indexes — in the crow's own near-black palette (${r.crow && r.crow.pal}). And "near-black soil" is a measured fact in a real canvas: the forged Dark Forest texture's painted mean is ${r.dark ? r.dark.dfMean.toFixed(1) : '?'} of 255 against the Forest's ${r.dark ? r.dark.fMean.toFixed(1) : '?'}, and its dead blades average ${r.dark ? r.dark.tuftMean.toFixed(1) : '?'}`,
+      r.n >= 110 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
+      !!r.crow && r.crow.n === 10 && r.crow.wing && r.crow.pal === '#2b2933' && r.crow.flap === '[3,2,4,2]' &&
+      !!r.dark && r.dark.dfMean > 0 && r.dark.dfMean < r.dark.fMean && r.dark.tuftMean > 0 && r.dark.tuftMean < 128 &&
+      !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+    results.push([`Living World S4 Dark Forest perf (run6): a bake stays inside the 6 ms budget with the Dark Forest on — ${r.n} scenery and creature sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles Dark Forest) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks; the first, cold chunk — which also generates the 192x192 Dark Forest ground texture (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it) and bakes whatever roots, glowshrooms, bones, thorns and dead logs it meets, the thickest prop field in the file at 0.13 a tile — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
+      avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
+  }
+
+  /* ---- 12. Living World S4: the SAND through the REAL forge -------------
+     Slice 7, the same shape as blocks 8 to 11 and measured the same way.
+     run4 proves the Sand's keys, its seamless ripple texture, its crab and
+     gull, its blowing sand and its budgets without a canvas; these are the
+     figures that need a real one: what a Sand sprite actually comes out as
+     (the dunegrass tuft, the four beach props and BOTH of this biome's
+     ambient creatures, which unlike the Meadow's bee really go through the
+     forge), and what a Sand ground chunk costs to bake. There is no tree to
+     bake: Sand is the one forged biome pbTreeKind gives none. The Sand's
+     switch is put back to false. */
+  {
+    const r = await p.evaluate(() => {
+      const out = { n: 0, nulls: [], bad: [], ms: [], maxC: 0, minSolid: 1e9, cache: null, gc: null, tex: null, crab: null, gull: null, trees: null };
+      const scan = (e) => { const d = e.cv.getContext('2d').getImageData(0, 0, e.W, e.H).data, cols = new Set(); let bad = 0, solid = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] && d[i + 3] !== 255) bad++; if (d[i + 3] === 255) { solid++; cols.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); } } return { bad, solid, cols: cols.size }; };
+      const freeBudget = () => { pbLeft = 1e9; pbMsLeft = 1e9; pbTreeLeft = 1e9; pbTreeMsLeft = 1e9; pbForceLeft = 1e9; pbBackoffUntil = 0; };
+      const take = (name, mk) => { freeBudget(); const t0 = performance.now(); const e = mk(); out.ms.push(performance.now() - t0); out.n++;
+        if (!e) { out.nulls.push(name); return null; }
+        const q = scan(e); out.maxC = Math.max(out.maxC, q.cols); out.minSolid = Math.min(out.minSolid, q.solid);
+        if (q.bad || q.cols > FORGE_MAX_COLORS || q.solid < 4) out.bad.push(`${name}: ${q.bad} partial, ${q.cols} cols, ${q.solid} solid`);
+        return q; };
+      PIXEL_BIOMES.plains = false; PIXEL_BIOMES.forest = false; PIXEL_BIOMES.sand = true;
+      groundCacheReset(); pbTuftLists.clear(); forgeCache.clear(); forgeCachePx = 0;
+      pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+      const px = pbPx();
+      /* its tufts: the DUNEGRASS kind (5) alone, x 3 variants x 5 lean frames */
+      for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++)
+        take(`tuft 5/${v}/${k}`, () => pbTuftSprite(5, v, k, B.SAND, px));
+      /* its beach props (the list names shells twice, so the four distinct
+         kinds are taken once each) */
+      for (const kind of ['shells', 'driftwood', 'starfish', 'pebbles']) for (let v = 0; v < 6; v++)
+        take(`prop ${kind}/${v}`, () => pbPropSprite(kind, v, px, true));
+      /* and NO TREE: asked for across the whole of pbTreeKind's domain, this
+         biome is handed null every time, so there is nothing here to bake.
+         Recorded as a number rather than left silent. */
+      const tk = new Set();
+      for (let i = 0; i < 500; i++) tk.add(pbTreeKind({ tx: (i * 7) % N, ty: (i * 13) % N, h: (i % 100) / 100 }, B.SAND));
+      out.trees = { kinds: [...tk].map(String), only: tk.size === 1 && tk.has(null) };
+      /* BOTH of this biome's creatures. The crab is the only ambient sprite
+         in the module baked with flip off (pbLifeMakeDef sets flip = false
+         for it), so its two faces are the same grid under two keys; the gull
+         is a winged grid like the crow's, mirrored for its facing. */
+      const crabN0 = out.n;
+      for (let fr = 0; fr < 3; fr++) for (const face of [0, 1])
+        take(`crab ${fr}/${face}`, () => pbLifeSprite(PB_LIFE_CRAB, fr, face, 0));
+      out.crab = { n: out.n - crabN0, pal: PB_LIFE_PAL.crab.R, noflip: /sp === PB_LIFE_CRAB\) \{ g = pbLifeCrabGrid\(fr\); pal = PB_LIFE_PAL\.crab; flip = false; \}/.test(pbLifeMakeDef.toString()) };
+      const gullN0 = out.n;
+      for (let fr = 0; fr < 3; fr++) for (const face of [0, 1])
+        take(`gull ${fr}/${face}`, () => pbLifeSprite(PB_LIFE_GULL, fr, face, 0));
+      out.gull = { n: out.n - gullN0, pal: PB_LIFE_PAL.gull.W, wings: /pbLifeWingGrid\(1, fr\)/.test(pbLifeMakeDef.toString()) };
+      out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
+      /* THE SAND GROUND CHUNK BAKE. Sand is a shore RIBBON, never a field:
+         the densest 15x15 window anywhere on this seed holds 78 tiles of
+         225, against the Dark Forest's 192 and the grass biomes' 200+, so
+         blocks 8-11's thresholds find nothing here and this one asks for 60,
+         exactly as run4's own Sand block does. */
+      let pc = null;
+      for (let r2 = 0; r2 < 9000 && !pc; r2++) {
+        const tx = 60 + (r2 * 71) % (N - 120), ty = 60 + (r2 * 131) % (N - 120);
+        let n = 0;
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) if (biomeAt(tx + dx, ty + dy) === B.SAND) n++;
+        if (n >= 60) pc = [tx, ty, n];
+      }
+      out.gc = { chunks: 0, cold: -1, avg: -1, max: -1, tiles: GC_TILES, at: pc };
+      if (pc) {
+        debugSetPlayer({ x: pc[0], y: pc[1] }); debugSetCam(pc[0], pc[1]);
+        groundCacheReset(); camOffset();
+        /* the texture is generated lazily by the first Sand tile that asks
+           for it, so the COLD chunk below carries the whole of pbTexGen.
+           Reported, never gated (the biome recipe's step 4). */
+        pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+        const cx0 = Math.floor(pc[0] / GC_TILES), cy0 = Math.floor(pc[1] / GC_TILES);
+        let cv = null; const gms = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          freeBudget();
+          const t0 = performance.now();
+          cv = gcBake(cx0 + dx, cy0 + dy, cv) || cv;
+          gms.push(performance.now() - t0);
+        }
+        const warm = gms.slice(1);
+        out.gc.chunks = gms.length; out.gc.cold = gms[0];
+        out.gc.avg = warm.reduce((a, b) => a + b, 0) / warm.length;
+        out.gc.max = Math.max.apply(null, warm);
+        out.tex = { gen: pbStats.texGen, ms: pbStats.texMs };
+      }
+      PIXEL_BIOMES.sand = false; PIXEL_BIOMES.forest = true; PIXEL_BIOMES.plains = true;   // back to the switches that ship
+      groundCacheReset(); pbTuftLists.clear();
+      return out;
+    });
+    const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
+    const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
+    console.log(`S4 Sand scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; crab ${r.crab && JSON.stringify(r.crab)}; gull ${r.gull && JSON.stringify(r.gull)}; trees ${r.trees && JSON.stringify(r.trees)}; ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
+    results.push([`Living World S4 Sand forge (run6): every Sand scenery sprite bakes for real — ${r.n} dunegrass tuft, shell-driftwood-starfish-and-pebble prop and CRAB and GULL sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M. This is the only biome with TWO forged creatures: ${r.crab ? r.crab.n : 0} crab sprites in the crab's own shell red ${r.crab && r.crab.pal}, baked with mirroring OFF so its two faces are one grid under two keys (${r.crab && r.crab.noflip}), and ${r.gull ? r.gull.n : 0} gull sprites off pbLifeWingGrid (${r.gull && r.gull.wings}) in the gull's white ${r.gull && r.gull.pal}. And it is the only biome with NO tree to bake at all: over 500 tile hashes pbTreeKind hands Sand ${r.trees ? r.trees.kinds.join(',') : '?'} (${r.trees && r.trees.only})`,
+      r.n >= 50 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
+      !!r.crab && r.crab.n === 6 && r.crab.noflip && r.crab.pal === '#d9553a' &&
+      !!r.gull && r.gull.n === 6 && r.gull.wings && r.gull.pal === '#f6f6f2' &&
+      !!r.trees && r.trees.only &&
+      !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+    results.push([`Living World S4 Sand perf (run6): a bake stays inside the 6 ms budget with the Sand on — ${r.n} scenery and creature sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles Sand — a shore ribbon, so most of the chunk is its neighbours) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks; the first, cold chunk — which also generates the 192x192 ripple texture (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it) and bakes whatever shells and driftwood it meets — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
+      avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
+  }
+
+  /* ---- 13. Living World S4: the COAST through the REAL forge -------------
+     Slice 8, the same shape as blocks 8 to 12 and measured the same way.
+     run4 proves the coast's keys, its three water textures, its reeds and
+     lilies, its fish and dragonfly, the tide's four repairs and its budgets
+     without a canvas; these are the figures that need a real one: what a
+     coast sprite actually comes out as (the reed and the lily pad, and both
+     of this biome's own ambient creatures, the FISH SHADOW and the
+     DRAGONFLY), and what a shoreline ground chunk costs to bake when ONE
+     switch has to generate THREE ground textures. There is no tree and no
+     ground prop to bake at all: the coast is the only forged biome with
+     neither. The coast's switch is put back to false. */
+  {
+    const r = await p.evaluate(() => {
+      const out = { n: 0, nulls: [], bad: [], ms: [], maxC: 0, minSolid: 1e9, cache: null, gc: null, tex: null, fish: null, dragon: null, trees: null, props: null };
+      const scan = (e) => { const d = e.cv.getContext('2d').getImageData(0, 0, e.W, e.H).data, cols = new Set(); let bad = 0, solid = 0;
+        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] && d[i + 3] !== 255) bad++; if (d[i + 3] === 255) { solid++; cols.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); } } return { bad, solid, cols: cols.size }; };
+      const freeBudget = () => { pbLeft = 1e9; pbMsLeft = 1e9; pbTreeLeft = 1e9; pbTreeMsLeft = 1e9; pbForceLeft = 1e9; pbBackoffUntil = 0; };
+      const take = (name, mk) => { freeBudget(); const t0 = performance.now(); const e = mk(); out.ms.push(performance.now() - t0); out.n++;
+        if (!e) { out.nulls.push(name); return null; }
+        const q = scan(e); out.maxC = Math.max(out.maxC, q.cols); out.minSolid = Math.min(out.minSolid, q.solid);
+        if (q.bad || q.cols > FORGE_MAX_COLORS || q.solid < 4) out.bad.push(`${name}: ${q.bad} partial, ${q.cols} cols, ${q.solid} solid`);
+        return q; };
+      PIXEL_BIOMES.plains = false; PIXEL_BIOMES.forest = false; PIXEL_BIOMES.coast = true;
+      groundCacheReset(); pbTuftLists.clear(); forgeCache.clear(); forgeCachePx = 0;
+      pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+      const px = pbPx();
+      /* its two plant kinds: REEDS (6) on the shore tiles and LILY PADS (7)
+         out in the open shallows, x 3 variants x 5 lean frames each */
+      for (const kind of [6, 7]) for (let v = 0; v < 3; v++) for (let k = -2; k <= 2; k++)
+        take(`tuft ${kind}/${v}/${k}`, () => pbTuftSprite(kind, v, k, B.SHALLOW, px));
+      /* and NO TREE and NO GROUND PROP, for all three of the terrain ids the
+         one `coast` key covers. Recorded as numbers rather than left silent:
+         the README's Coast row asks for "wooden pier stubs" and "floating
+         weed" and the file has neither, which the slice reports. */
+      const tk = new Set();
+      for (const b of [B.SHALLOW, B.WATER, B.DEEP])
+        for (let i = 0; i < 300; i++) tk.add(pbTreeKind({ tx: (i * 7) % N, ty: (i * 13) % N, h: (i % 100) / 100 }, b));
+      out.trees = { kinds: [...tk].map(String), only: tk.size === 1 && tk.has(null) };
+      out.props = { keys: Object.keys(PB_PROP_P), hasCoast: Object.prototype.hasOwnProperty.call(PB_PROP_P, 'coast') };
+      /* BOTH of this biome's creatures. The FISH is the only ambient sprite
+         in the module that is a SHADOW — pbLifeFishDraw lays one flat dark
+         shape, no body, no outline — and the DRAGONFLY is the smallest
+         winged grid in the file. */
+      const fishN0 = out.n;
+      for (let fr = 0; fr < 2; fr++) for (const face of [0, 1]) for (let v = 0; v < 3; v++)   // 2 tail beats x 2 facings x 3 pitches
+        take(`fish ${fr}/${face}/${v}`, () => pbLifeSprite(PB_LIFE_FISH, fr, face, v));
+      out.fish = { n: out.n - fishN0, noPal: !PB_LIFE_PAL.fish,
+                   own: /if \(sp === PB_LIFE_FISH\) return \{ key, box: .*?draw: pbLifeFishDraw\(fr, face, v\) \};/.test(pbLifeMakeDef.toString()) };
+      const dragN0 = out.n;
+      for (let fr = 0; fr < 2; fr++) for (const face of [0, 1])
+        take(`dragonfly ${fr}/${face}`, () => pbLifeSprite(PB_LIFE_DRAGON, fr, face, 0));
+      out.dragon = { n: out.n - dragN0, pal: PB_LIFE_PAL.dragon && PB_LIFE_PAL.dragon.B,
+                     grid: /pbLifeDragonGrid\(fr\)/.test(pbLifeMakeDef.toString()) };
+      out.cache = { size: forgeCache.size, px: forgeCachePx, MAX: FORGE_CACHE_MAX, PX: FORGE_CACHE_PX, MAXC: FORGE_MAX_COLORS };
+      /* THE SHORELINE GROUND CHUNK BAKE. The coast is an EDGE, so the window
+         has to hold both halves of it — enough sea and enough shore — exactly
+         as run4's own coast block asks. One switch generates THREE textures
+         here (SHALLOW, WATER and DEEP), where every other biome generates
+         one, so the cold chunk carries up to three pbTexGen runs. Reported,
+         never gated (the biome recipe's step 4). */
+      let pc = null;
+      const isSea = (q) => q === B.SHALLOW || q === B.WATER || q === B.DEEP;
+      for (let r2 = 0; r2 < 9000 && !pc; r2++) {
+        const tx = 60 + (r2 * 71) % (N - 120), ty = 60 + (r2 * 131) % (N - 120);
+        if (biomeAt(tx, ty) !== B.SHALLOW) continue;
+        let n = 0, shore = 0;
+        for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+          if (isSea(biomeAt(tx + dx, ty + dy))) n++;
+          if (biomeAt(tx + dx, ty + dy) === B.SHALLOW && (heightAt(tx + dx, ty + dy - 1) >= 0 || heightAt(tx + dx - 1, ty + dy) >= 0)) shore++;
+        }
+        if (n >= 60 && shore >= 6) pc = [tx, ty, n, shore];
+      }
+      out.gc = { chunks: 0, cold: -1, avg: -1, max: -1, tiles: GC_TILES, at: pc };
+      if (pc) {
+        debugSetPlayer({ x: pc[0], y: pc[1] }); debugSetCam(pc[0], pc[1]);
+        groundCacheReset(); camOffset();
+        pbTexCache.clear(); pbStats.texGen = 0; pbStats.texMs = 0;
+        const cx0 = Math.floor(pc[0] / GC_TILES), cy0 = Math.floor(pc[1] / GC_TILES);
+        let cv = null; const gms = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          freeBudget();
+          const t0 = performance.now();
+          cv = gcBake(cx0 + dx, cy0 + dy, cv) || cv;
+          gms.push(performance.now() - t0);
+        }
+        const warm = gms.slice(1);
+        out.gc.chunks = gms.length; out.gc.cold = gms[0];
+        out.gc.avg = warm.reduce((a, b) => a + b, 0) / warm.length;
+        out.gc.max = Math.max.apply(null, warm);
+        out.tex = { gen: pbStats.texGen, ms: pbStats.texMs };
+      }
+      PIXEL_BIOMES.coast = false; PIXEL_BIOMES.forest = true; PIXEL_BIOMES.plains = true;   // back to the switches that ship
+      groundCacheReset(); pbTuftLists.clear();
+      return out;
+    });
+    const avg = r.ms.reduce((a, b) => a + b, 0) / Math.max(1, r.ms.length);
+    const p95 = r.ms.slice().sort((a, b) => a - b)[Math.floor(r.ms.length * 0.95)] || 0;
+    console.log(`S4 Coast scenery bakes: ${r.n}, average ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, most colours ${r.maxC}; fish ${r.fish && JSON.stringify(r.fish)}; dragonfly ${r.dragon && JSON.stringify(r.dragon)}; trees ${r.trees && JSON.stringify(r.trees)}; props ${r.props && JSON.stringify(r.props)}; ground chunk warm ${r.gc.avg.toFixed(2)} ms (max ${r.gc.max.toFixed(2)}, cold ${r.gc.cold.toFixed(2)}) over ${r.gc.chunks} chunks at ${r.gc.at}; texGen ${r.tex ? r.tex.gen : '?'} in ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms`);
+    results.push([`Living World S4 Coast forge (run6): every coast scenery sprite bakes for real — ${r.n} REED and LILY PAD tuft (30) and FISH and DRAGONFLY (16) sprites into alpha 0 / 255 only, at most ${r.cache ? r.cache.MAXC : '?'} colours (most used ${r.maxC}), never empty (smallest ${r.minSolid === 1e9 ? 0 : r.minSolid} solid px) — ${r.nulls.length} null, ${r.bad.length} bad${r.bad.length ? ': ' + r.bad.slice(0, 3).join(' | ') : ''}; the cache holds ${r.cache ? r.cache.size : '?'} sprites and ${r.cache ? (r.cache.px / 1e6).toFixed(2) : '?'}M pixels, inside ${r.cache ? r.cache.MAX : '?'} / ${r.cache ? (r.cache.PX / 1e6).toFixed(0) : '?'}M. It has two forged creatures like the Sand, and the FISH is unlike every other sprite in the module: it is a flat SHADOW drawn straight into the sprite rather than blitted from an ASCII grid, so it is the one ambient kind with no entry in PB_LIFE_PAL at all (${r.fish && r.fish.noPal}, its own branch at the top of pbLifeMakeDef: ${r.fish && r.fish.own}) — ${r.fish ? r.fish.n : 0} of them, 2 tail beats x 2 facings x 3 pitches. The ${r.dragon ? r.dragon.n : 0} DRAGONFLY sprites come off pbLifeDragonGrid (${r.dragon && r.dragon.grid}) in the dragonfly's blue ${r.dragon && r.dragon.pal}. And it is the only forged biome with NO tree AND no ground prop: over ${3 * 300} tile hashes across all three water ids pbTreeKind hands it ${r.trees ? r.trees.kinds.join(',') : '?'} (${r.trees && r.trees.only}), and PB_PROP_P holds ${r.props ? r.props.keys.join(', ') : '?'} with no \`coast\` key at all (${r.props && !r.props.hasCoast})`,
+      r.n >= 46 && r.nulls.length === 0 && r.bad.length === 0 && r.minSolid >= 4 && r.maxC <= (r.cache ? r.cache.MAXC : 40) &&
+      !!r.fish && r.fish.n === 12 && r.fish.noPal && r.fish.own &&
+      !!r.dragon && r.dragon.n === 4 && r.dragon.grid && r.dragon.pal === '#3d78d6' &&
+      !!r.trees && r.trees.only && !!r.props && !r.props.hasCoast &&
+      !!r.cache && r.cache.size <= r.cache.MAX && r.cache.px <= r.cache.PX]);
+    results.push([`Living World S4 Coast perf (run6): a bake stays inside the 6 ms budget with the coast on — ${r.n} scenery and creature sprite bakes average ${avg.toFixed(2)} ms (p95 ${p95.toFixed(2)}), and a whole ${r.gc.tiles}x${r.gc.tiles}-tile ground chunk at ${r.gc.at ? r.gc.at.slice(0, 2).join(',') : '?'} (${r.gc.at ? r.gc.at[2] : '?'} of 225 tiles sea, ${r.gc.at ? r.gc.at[3] : '?'} of them shore) bakes in ${r.gc.avg.toFixed(2)} ms on average and ${r.gc.max.toFixed(2)} ms at worst over ${r.gc.chunks - 1} warm chunks; the first, cold chunk — which is the only one in S4 that may generate THREE ground textures at once, one for each terrain id the single \`coast\` key covers (${r.tex ? r.tex.gen : '?'} generated, ${r.tex ? r.tex.ms.toFixed(2) : '?'} ms of it) — took ${r.gc.cold.toFixed(2)} ms and is REPORTED, not gated (the biome recipe's step 4)`,
+      avg < 6 && p95 < 6 && r.gc.chunks >= 9 && r.gc.avg >= 0 && r.gc.avg < 6 && r.gc.max < 6]);
+  }
+
   if (errs.length) results.push(['S4 run6: no page errors (' + errs.slice(0, 3).join(' | ') + ')', false]);
   await b.close();
   let ok = true;
