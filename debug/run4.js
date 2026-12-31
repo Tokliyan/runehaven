@@ -633,7 +633,24 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
      Zones followed (ZONE_SEP from both) — the twenty Ruins and the Dragon
      Altar are identical on this seed. The rare-variant invariant is
      unchanged. */
-  results.push([`Dark Forest band untouched (${dark} tiles)`, dark === 237760]);
+  /* Slice 9f step 1 (Fri 1 Jan 2027) re-measured it again and did not relax
+     it: 237,760 -> 235,213, and for once the cause is NOT a landmark override.
+     It is the `noise` REPO TRIAL, which has stayed: with `REPO_TRY.noise` on,
+     biomeAt reads its moisture through rtWarp (runehaven.html:10756), so the
+     whole moisture band is warped and the Dark Forest's share of it moves.
+     main's own docs/repo-trials.md:38 measured the same 235,213 and asked for
+     exactly this: "This is the map changing on purpose, not a bug; the pinned
+     number needs re-measuring if noise stays." It has stayed. 9d and 9e both
+     reported this clause red and both left it alone as out of their scope.
+     Measured on the branch head, this harness, this seed, with the switches
+     the game ships: `FAIL - Dark Forest band untouched (235213 tiles)`.
+     THE INVARIANT IS UNCHANGED and is still the invariant v17 wrote: the
+     rare-variant noise fields (Enchanted Forest, Sacred Meadow) still never
+     consume the moisture band, which the two clauses below this one check
+     from the other side. What moved is the band's own shape, not who eats
+     it. With `noise` off the count is the old 237,760 — this pin follows the
+     trial, so if the trial is ever switched off this literal goes back. */
+  results.push([`Dark Forest band untouched (${dark} tiles)`, dark === 235213]);
       results.push(['regular Forest still exists', forest > 0]);
       results.push(['regular Meadow still exists', meadow > 0]);
       // Stag has no presence roll, so it must reliably find its biome. Unicorn
