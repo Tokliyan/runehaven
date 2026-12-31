@@ -16720,11 +16720,16 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        every figure is measured on the pinned seed at the Meadow cell the
        scan below finds, so the numbers in the gate text are reproducible.
 
-       The MEADOW SHIPS FALSE and this block leaves it false. The parity
-       gate is the one that matters for tonight: the switch set the game
-       really boots with (plains true, meadow false) must ask the forge for
-       no Meadow sprite, draw no Meadow tuft, spawn no petal and plan no
-       bee. ============================================================ */
+       THE MEADOW SHIPS TRUE since the owner's merge of Wed 30 Dec 2026,
+       and this block still leaves the shipped switches exactly as it found
+       them. MEADOW 8 below is unchanged and is now a COUNTERFACTUAL, not a
+       reading of the shipped set: it FORCES plains true and the other five
+       false and proves that under that set the forge is asked for no Meadow
+       sprite, no Meadow tuft, no petal and no bee. What actually ships is
+       pinned by the `Living World S4: the shipped switches are all six ON`
+       clause further up, which is the one gate that would notice a switch
+       moving. (Slice 9f step 2 corrected this paragraph; it said the opposite until
+       then and the clause logic is untouched.) ========== */
     {
       const W = window;
       let mEpoch = null, mSeed = null, mDay0 = null, mWind = null, mPlayer = null, mRM = null;
@@ -17150,11 +17155,16 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        that are the Forest's signature: sun DAPPLED through the canopy on
        the floor, and SHAFTS of low sun in the air.
 
-       The FOREST SHIPS FALSE and this block leaves it false. The parity
-       gate is the one that matters for tonight: the switch set the game
-       really boots with (plains true, forest false) must ask the forge for
-       no Forest sprite, draw no Forest tuft, plan no deer, and light
-       neither a dapple nor a shaft. ================================= */
+       THE FOREST SHIPS TRUE since the owner's merge of Wed 30 Dec 2026,
+       and this block still leaves the shipped switches exactly as it found
+       them. FOREST 8 below is unchanged and is now a COUNTERFACTUAL, not a
+       reading of the shipped set: it FORCES plains true and the other five
+       false and proves that under that set the forge is asked for no Forest
+       sprite, no Forest tuft, no deer, and neither a dapple nor a shaft is
+       lit. What actually ships is pinned by the `Living World S4: the
+       shipped switches are all six ON` clause further up. (Slice 9f step 2
+       corrected this paragraph; it said the opposite until then and the
+       clause logic is untouched.) =================================== */
     {
       const W = window;
       let fEpoch = null, fSeed = null, fDay0 = null, fWind = null, fPlayer = null, fRM = null;
@@ -17624,11 +17634,17 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        on the floor, the cool LIGHTS they become once it is dark, and the
        ground MIST that parts around the player.
 
-       The DARK FOREST SHIPS FALSE and this block leaves it false. The
-       parity gate is the one that matters for tonight: the switch set the
-       game really boots with (plains true, forest true, darkforest false)
-       must ask the forge for no Dark Forest sprite, draw no Dark Forest
-       tuft, plan no crow, light no glow mushroom and raise no mist. ==== */
+       THE DARK FOREST SHIPS TRUE since the owner's merge of Wed 30 Dec
+       2026, and this block still leaves the shipped switches exactly as it
+       found them. DARK FOREST 8 below is unchanged and is now a
+       COUNTERFACTUAL, not a reading of the shipped set: it FORCES plains
+       and forest true, the other four false, and proves that under that set
+       the forge is asked for no Dark Forest sprite, no Dark Forest tuft, no
+       crow, no glow mushroom is lit and no mist is raised. What actually
+       ships is pinned by the `Living World S4: the shipped switches are all
+       six ON` clause further up. (Slice 9f step 2 corrected this paragraph;
+       it said the opposite until then and the clause logic is
+       untouched.) ==================================================== */
     {
       const W = window;
       let kEpoch = null, kSeed = null, kDay0 = null, kWind = null, kPlayer = null, kRM = null;
@@ -18190,11 +18206,16 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        wind-borne particle of its own besides the Meadow's petals: BLOWING
        SAND, capped at fourteen.
 
-       SAND SHIPS FALSE and this block leaves it false. The parity gate is
-       the one that matters for tonight: the switch set the game really
-       boots with (plains true, forest true, sand false) must ask the forge
-       for no Sand sprite, draw no Sand tuft, plan no crab and no gull, and
-       raise not one streak of blowing sand. ======================== */
+       SAND SHIPS TRUE since the owner's merge of Wed 30 Dec 2026, and this
+       block still leaves the shipped switches exactly as it found them.
+       SAND 8 below is unchanged and is now a COUNTERFACTUAL, not a reading
+       of the shipped set: it FORCES plains and forest true, the other four
+       false, and proves that under that set the forge is asked for no Sand
+       sprite, no Sand tuft, no crab, no gull, and not one streak of blowing
+       sand is raised. What actually ships is pinned by the `Living World
+       S4: the shipped switches are all six ON` clause further up. (Slice 9f
+       step 2 corrected this paragraph; it said the opposite until then and
+       the clause logic is untouched.) ============================== */
     {
       const W = window;
       let nEpoch = null, nSeed = null, nDay0 = null, nWind = null, nPlayer = null, nRM = null;
@@ -18729,9 +18750,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        The owner read docs/nightly/7.md and docs/nightly/6.md on Sun 20 Dec
        2026 and took every recommendation in them. This block gates the six
        changes those answers asked for. Every look choice in it is HIS, not
-       this build's, and both switches stay false: like the five biome blocks
-       above, this one proves the change inside the switch and proves the
-       shipped build cannot see it.
+       this build's, and this block leaves the shipped switches exactly as it
+       found them: like the five biome blocks above, it proves the change
+       inside a FORCED switch set. Both switches shipped TRUE on Wed 30 Dec
+       2026, so "the shipped build cannot see it" — what this paragraph said
+       until slice 9f step 2 corrected it — is no longer true of either.
 
        Its own clock, seed, wind and bake stand-ins, handed back in its own
        finally, and it touches no gate above it. Two gates above it DO change
@@ -19737,12 +19760,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        and keeps moving at Wind motion Off — so nothing changes for it and
        the 7b gate that pins exactly that is updated, not weakened.
 
-       COAST SHIPS FALSE and this block leaves it false. The parity gate
-       (COAST 8) is the one that matters tonight: with the switch set the
-       game really boots with, the sea must ask the forge for no sprite,
-       draw no reed and no lily, plan no fish and no dragonfly, raise no
-       glint, lay no wet band, and the tide must read EXACTLY zero so that
-       render()'s own shipped foam is where it has always been. ========= */
+       COAST SHIPS TRUE since the owner's merge of Wed 30 Dec 2026, and this
+       block still leaves the shipped switches exactly as it found them.
+       COAST 8 below is unchanged and is now a COUNTERFACTUAL, not a reading
+       of the shipped set: it FORCES plains and forest true, the other four
+       false, and proves that under that set the sea asks the forge for no
+       sprite, draws no reed and no lily, plans no fish and no dragonfly,
+       raises no glint, lays no wet band, and the tide reads EXACTLY zero so
+       that render()'s own shipped foam is where it has always been. What
+       actually ships is pinned by the `Living World S4: the shipped
+       switches are all six ON` clause further up. (Slice 9f step 2
+       corrected this paragraph; it said the opposite until then and the
+       clause logic is untouched.) ==================================== */
     {
       const W = window;
       let cEpoch = null, cSeed = null, cDay0 = null, cWind = null, cPlayer = null, cRM = null;
