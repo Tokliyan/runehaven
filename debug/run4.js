@@ -635,21 +635,51 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
      unchanged. */
   /* Slice 9f step 1 (Fri 1 Jan 2027) re-measured it again and did not relax
      it: 237,760 -> 235,213, and for once the cause is NOT a landmark override.
-     It is the `noise` REPO TRIAL, which has stayed: with `REPO_TRY.noise` on,
-     biomeAt reads its moisture through rtWarp (runehaven.html:10756), so the
-     whole moisture band is warped and the Dark Forest's share of it moves.
-     main's own docs/repo-trials.md:38 measured the same 235,213 and asked for
-     exactly this: "This is the map changing on purpose, not a bug; the pinned
-     number needs re-measuring if noise stays." It has stayed. 9d and 9e both
-     reported this clause red and both left it alone as out of their scope.
-     Measured on the branch head, this harness, this seed, with the switches
-     the game ships: `FAIL - Dark Forest band untouched (235213 tiles)`.
-     THE INVARIANT IS UNCHANGED and is still the invariant v17 wrote: the
-     rare-variant noise fields (Enchanted Forest, Sacred Meadow) still never
-     consume the moisture band, which the two clauses below this one check
-     from the other side. What moved is the band's own shape, not who eats
-     it. With `noise` off the count is the old 237,760 — this pin follows the
-     trial, so if the trial is ever switched off this literal goes back. */
+     It is the `noise` REPO TRIAL, which has stayed. main's own
+     docs/repo-trials.md:38 measured the same 235,213 and asked for exactly
+     this: "This is the map changing on purpose, not a bug; the pinned number
+     needs re-measuring if noise stays." It has stayed. 9d and 9e both reported
+     this clause red and both left it alone as out of their scope. Measured on
+     the branch head, this harness, this seed, with the switches the game
+     ships: `FAIL - Dark Forest band untouched (235213 tiles)`.
+
+     READ THIS BEFORE QUOTING THE PARAGRAPHS ABOVE. Every re-measurement above
+     states the invariant as "the rare-variant noise fields still never
+     encroach on this band, ONLY LANDMARK OVERRIDES DO, as they always have".
+     THAT FORM OF IT IS NO LONGER TRUE, and 9f's own doubt pass caught this
+     build asserting that it was. `RT_RIVER_ON` is
+     `new Set([B.PLAINS, B.MEADOW, B.FOREST, B.DARKFOREST])`
+     (runehaven.html:7146) and biomeAt ends with
+     `if (REPO_TRY.noise && rtRiverAt(tx, ty, b, dS)) b = B.WATER;`
+     (runehaven.html:10772) — so while the trial is on, a NOISE FIELD takes
+     DARKFOREST tiles out of this band outright. A river is a new eater, and
+     this is the first thing other than a landmark override ever to eat here.
+     WHAT IS STILL TRUE, and is all this clause's neighbours actually promise:
+     the two RARE-VARIANT fields never consume the band, which is checked from
+     the other side by `Enchanted Forest stays a sparse pocket` and
+     `Sacred Meadow stays a sparse pocket` — both ABOVE this clause, not below
+     it. The two clauses immediately BELOW are bare existence checks
+     (`forest > 0`, `meadow > 0`) and guard nothing about the band; an earlier
+     draft of this paragraph cited them and was wrong.
+
+     THE 2,547-TILE DELTA IS NOT ATTRIBUTED PER MECHANISM, unlike the five
+     re-measurements above, each of which isolated its cause by removing one
+     line and re-counting. `noise` changes biomeAt in THREE independent ways
+     and this slice measured only the total: elevRaw is warped
+     (runehaven.html:9864), which moves the `e < 0.72` band and so which tiles
+     are eligible at all; the moisture read is warped (10756); and the river
+     carve above. 2,547 is 1.07% of 237,760 against docs/repo-trials.md's own
+     "rivers cover about 1.3% of lowland", so the river is plausibly the
+     dominant term rather than the warp — PLAUSIBLY, not measured. Three
+     one-line counterfactuals would settle it and are a slice of their own.
+
+     With `noise` off the count is the old 237,760. That is 9d's measurement
+     (docs/nightly/9d.md: "Green again with `noise` false"), inherited, NOT
+     re-measured tonight. This pin follows the trial, so if the trial is ever
+     switched off this literal goes back — the two-sided form
+     `dark === (debugRepoTry().noise ? 235213 : 237760)` is strictly stronger
+     and wants no future edit, and it is what the next slice should write once
+     the 237,760 has been re-measured rather than assumed. */
   results.push([`Dark Forest band untouched (${dark} tiles)`, dark === 235213]);
       results.push(['regular Forest still exists', forest > 0]);
       results.push(['regular Meadow still exists', meadow > 0]);
