@@ -2,7 +2,7 @@
 # Install it locally with `npm install jsdom` — it is a test-only dependency
 # and never ships with the game, which stays a single self-contained
 # runehaven.html.
-node_modules/
+node_modules
 shots/
 .temp/
 
