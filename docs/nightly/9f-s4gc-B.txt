@@ -1,0 +1,34 @@
+meadow @ 2248,3168 (189/225 meadow), noise ON: 54 warm chunks — mean 3.20 ms, p90 5.50, max 10.70 (budget 6 ms; 5 of 54 at or over it)
+  cold chunk 10.20 ms (7 textures generated, 21.50 ms of it); worst of each 3x3 pass: 7.00, 4.60, 4.60, 7.00, 7.00, 10.70; warm-up pass warm eight 6.60, 3.40, 3.10, 13.10, 5.30, 7.90, 14.30, 4.50
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 80 bakes, 0 failed
+forest @ 1726,2806 (206/225 forest), noise ON: 54 warm chunks — mean 2.11 ms, p90 3.10, max 4.80 (budget 6 ms; 0 of 54 at or over it)
+  cold chunk 23.40 ms (2 textures generated, 12.80 ms of it); worst of each 3x3 pass: 4.80, 2.20, 4.30, 4.70, 2.90, 2.10; warm-up pass warm eight 11.60, 4.30, 3.80, 4.20, 3.00, 2.70, 2.90, 2.10
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 92 bakes, 0 failed
+darkforest @ 1759,2539 (154/225 darkforest), noise ON: 54 warm chunks — mean 3.16 ms, p90 5.40, max 7.80 (budget 6 ms; 4 of 54 at or over it)
+  cold chunk 23.50 ms (6 textures generated, 24.40 ms of it); worst of each 3x3 pass: 7.70, 3.90, 5.40, 6.40, 5.10, 7.80; warm-up pass warm eight 5.60, 5.80, 5.80, 4.30, 3.80, 17.10, 6.60, 5.90
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 88 bakes, 0 failed
+sand @ 1480,2680 (74/225 sand), noise ON: 54 warm chunks — mean 2.99 ms, p90 5.40, max 11.00 (budget 6 ms; 3 of 54 at or over it)
+  cold chunk 15.00 ms (7 textures generated, 21.10 ms of it); worst of each 3x3 pass: 11.00, 5.40, 9.40, 8.50, 5.90, 5.60; warm-up pass warm eight 16.70, 3.80, 2.70, 6.40, 2.10, 2.40, 10.10, 5.80
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 82 bakes, 0 failed
+meadow @ 1980,3220 (183/225 meadow), noise OFF: 54 warm chunks — mean 3.02 ms, p90 5.70, max 8.60 (budget 6 ms; 4 of 54 at or over it)
+  cold chunk 38.10 ms (7 textures generated, 28.20 ms of it); worst of each 3x3 pass: 7.00, 4.70, 4.10, 5.60, 8.60, 6.40; warm-up pass warm eight 8.40, 6.80, 2.50, 5.10, 2.90, 13.30, 4.20, 4.10
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 88 bakes, 0 failed
+forest @ 3000,3080 (206/225 forest), noise OFF: 54 warm chunks — mean 3.17 ms, p90 5.90, max 8.00 (budget 6 ms; 5 of 54 at or over it)
+  cold chunk 11.30 ms (7 textures generated, 23.80 ms of it); worst of each 3x3 pass: 7.60, 3.90, 5.30, 7.80, 8.00, 7.60; warm-up pass warm eight 19.80, 9.40, 6.60, 5.70, 6.30, 2.70, 2.10, 2.00
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 91 bakes, 0 failed
+darkforest @ 1759,2539 (192/225 darkforest), noise OFF: 54 warm chunks — mean 2.38 ms, p90 4.30, max 7.30 (budget 6 ms; 2 of 54 at or over it)
+  cold chunk 25.00 ms (6 textures generated, 21.70 ms of it); worst of each 3x3 pass: 7.30, 3.80, 3.90, 6.10, 4.30, 4.90; warm-up pass warm eight 3.10, 3.40, 3.00, 6.30, 2.20, 12.10, 3.40, 4.90
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 92 bakes, 0 failed
+sand @ 2971,1551 (78/225 sand), noise OFF: 54 warm chunks — mean 3.16 ms, p90 4.60, max 10.00 (budget 6 ms; 3 of 54 at or over it)
+  cold chunk 37.30 ms (7 textures generated, 39.80 ms of it); worst of each 3x3 pass: 7.60, 5.10, 4.30, 4.00, 6.20, 10.00; warm-up pass warm eight 17.30, 7.20, 4.80, 7.40, 8.10, 2.40, 5.10, 2.70
+  switches after: {"plains":true,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; 98 bakes, 0 failed
+
+biome        | noise | n  | mean | p90  | max   | >=6ms | worst-of-pass
+meadow       | on    | 54 | 3.20 | 5.50 | 10.70 | 5/54  | 7.00 4.60 4.60 7.00 7.00 10.70
+meadow       | off   | 54 | 3.02 | 5.70 | 8.60  | 4/54  | 7.00 4.70 4.10 5.60 8.60 6.40
+forest       | on    | 54 | 2.11 | 3.10 | 4.80  | 0/54  | 4.80 2.20 4.30 4.70 2.90 2.10
+forest       | off   | 54 | 3.17 | 5.90 | 8.00  | 5/54  | 7.60 3.90 5.30 7.80 8.00 7.60
+darkforest   | on    | 54 | 3.16 | 5.40 | 7.80  | 4/54  | 7.70 3.90 5.40 6.40 5.10 7.80
+darkforest   | off   | 54 | 2.38 | 4.30 | 7.30  | 2/54  | 7.30 3.80 3.90 6.10 4.30 4.90
+sand         | on    | 54 | 2.99 | 5.40 | 11.00 | 3/54  | 11.00 5.40 9.40 8.50 5.90 5.60
+sand         | off   | 54 | 3.16 | 4.60 | 10.00 | 3/54  | 7.60 5.10 4.30 4.00 6.20 10.00

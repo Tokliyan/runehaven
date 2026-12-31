@@ -1,0 +1,27 @@
+paired meadow @ 2248,3168 (189/225, found with noise ON), 6 interleaved pairs, worst-of-8 per pass (run6's own statistic):
+  noise on : 48 chunks — mean 2.53 ms, p90 4.20, max 7.30, 2 of 48 at or over 6 ms; per pass 7.30, 5.50, 4.80, 6.20, 3.70, 3.90
+  noise off: 48 chunks — mean 2.30 ms, p90 4.70, max 6.70, 1 of 48 at or over 6 ms; per pass 4.80, 4.70, 6.70, 4.20, 4.70, 3.70
+  switches: {"plains":false,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; noise left ON
+paired forest @ 1726,2806 (206/225, found with noise ON), 6 interleaved pairs, worst-of-8 per pass (run6's own statistic):
+  noise on : 48 chunks — mean 1.81 ms, p90 2.60, max 3.80, 0 of 48 at or over 6 ms; per pass 3.80, 2.10, 2.10, 3.60, 2.00, 3.40
+  noise off: 48 chunks — mean 2.52 ms, p90 4.50, max 10.10, 2 of 48 at or over 6 ms; per pass 8.90, 10.10, 5.40, 4.20, 4.80, 3.70
+  switches: {"plains":false,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; noise left ON
+paired darkforest @ 1759,2539 (154/225, found with noise ON), 6 interleaved pairs, worst-of-8 per pass (run6's own statistic):
+  noise on : 48 chunks — mean 2.34 ms, p90 3.60, max 6.10, 1 of 48 at or over 6 ms; per pass 6.10, 4.90, 4.50, 3.30, 3.60, 3.30
+  noise off: 48 chunks — mean 1.56 ms, p90 3.40, max 3.60, 0 of 48 at or over 6 ms; per pass 3.60, 3.40, 3.50, 3.50, 3.60, 3.40
+  switches: {"plains":false,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; noise left ON
+paired sand @ 1480,2680 (74/225, found with noise ON), 6 interleaved pairs, worst-of-8 per pass (run6's own statistic):
+  noise on : 48 chunks — mean 2.45 ms, p90 6.00, max 7.30, 5 of 48 at or over 6 ms; per pass 7.20, 7.30, 4.40, 6.30, 6.10, 6.00
+  noise off: 48 chunks — mean 2.73 ms, p90 5.10, max 12.40, 3 of 48 at or over 6 ms; per pass 6.30, 12.40, 6.00, 4.40, 4.10, 4.40
+  switches: {"plains":false,"meadow":true,"forest":true,"darkforest":true,"sand":true,"coast":true}; noise left ON
+
+PAIRED — one page, one spot, modes interleaved pass by pass. This is the controlled comparison.
+biome        | nse | n   | mean | p90  | max   | >=6ms   | spot        | worst-of-pass
+meadow       | on  | 48  | 2.53 | 4.20 | 7.30  | 2/48    | 2248,3168   | 7.30 5.50 4.80 6.20 3.70 3.90
+meadow       | off | 48  | 2.30 | 4.70 | 6.70  | 1/48    | 2248,3168   | 4.80 4.70 6.70 4.20 4.70 3.70
+forest       | on  | 48  | 1.81 | 2.60 | 3.80  | 0/48    | 1726,2806   | 3.80 2.10 2.10 3.60 2.00 3.40
+forest       | off | 48  | 2.52 | 4.50 | 10.10 | 2/48    | 1726,2806   | 8.90 10.10 5.40 4.20 4.80 3.70
+darkforest   | on  | 48  | 2.34 | 3.60 | 6.10  | 1/48    | 1759,2539   | 6.10 4.90 4.50 3.30 3.60 3.30
+darkforest   | off | 48  | 1.56 | 3.40 | 3.60  | 0/48    | 1759,2539   | 3.60 3.40 3.50 3.50 3.60 3.40
+sand         | on  | 48  | 2.45 | 6.00 | 7.30  | 5/48    | 1480,2680   | 7.20 7.30 4.40 6.30 6.10 6.00
+sand         | off | 48  | 2.73 | 5.10 | 12.40 | 3/48    | 1480,2680   | 6.30 12.40 6.00 4.40 4.10 4.40
