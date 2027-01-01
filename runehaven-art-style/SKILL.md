@@ -65,6 +65,107 @@ Flat-face shading formula: side faces are the top colour darkened by a multiplie
 
 ## Known visual problems flagged by the user (running list — check new builds against this before shipping)
 
+### 2027-01-02 (Living World S4 — TWO SHIPPED-PIXEL FIXES, daily slice 9g) — ON BRANCH `s4/breathing-land`, NOT MERGED
+The first slice since the owner's merge of Wed 30 Dec 2026 that is ALLOWED to
+move pixels `main` ships — NEXT_BUILD rule 9 names this as the exception, with
+before/after GIFs and the owner's approval. Both fixes are defects earlier
+slices found, measured and deliberately left alone. Every `PIXEL_BIOMES` switch
+is byte-identical to what `main` ships (all six true) and `REPO_TRY` is
+untouched; nothing was merged and nothing was pushed to `main`. Four GIFs in
+`docs/nightly/`: `reeds9g-volcano-day.gif`, `reeds9g-volcano-night.gif`,
+`tufts9g-forest-day.gif` and `forest9g-reset.gif`, BEFORE in all four being the
+branch head `ee7f4f2`. Full report `docs/nightly/9g.md`.
+
+- **A TUFT BEHIND A CLIFF IS NO LONGER DRAWN OVER IT.** `pbDrawTufts` is one
+  flat pass called after the WHOLE ground, depth-sorting nothing against the
+  terrain, so a tuft whose own tile was hidden behind higher ground in front of
+  it was painted on top of that ground — this skill's own "Depth sorting: every
+  drawn entity sorts back-to-front by `world x + world y` … always verify
+  sorting is applied to ALL entity types, not just some", with the tuft pass as
+  the entity type it was not applied to. `docs/nightly/9d.md` measured 27 of 40
+  reeds with rock, not water, at their own base pixel; 9e.md recorded that
+  `coast` shipping true made it live. **The fix is `pbTuftHidden`, a ray walked
+  once per tuft inside `pbBuildTufts`** — invert the projection at a candidate
+  height and the world point landing on the base pixel `h` levels up is at
+  `(gx + s, gy + s)` with `s = (h - h0) * HZ / (2 * IH2)`, the same offset on
+  both axes, one level of it being `PB_AIR_SHIFT`'s own 0.727 tiles. Any tile
+  whose top stands at or above that ray blocks the pixel. **Cull, not sort**, as
+  the slice's "whichever is smaller and cheaper" allows, and **at build time**,
+  because terrain height is fixed for a world, the projection never rotates and
+  `pbOnGroundReset` drops the lists on every rebuild. The live pass is
+  byte-identical and draws 4.9% fewer sprites.
+- **It is NOT the reeds' problem alone, which is the half nobody had measured.**
+  Over 12,507 tufts on an unbiased grid across the whole map, culled by biome:
+  SHALLOW 230 of 1212 (19.0%), SAND 17 of 427, FOREST 18 of 1626, MEADOW 15 of
+  1169, DARKFOREST 5 of 270, PLAINS 52 of 7803 (0.67%). `tufts9g-forest-day.gif`
+  is the clearest of the four: grass standing on the pale slope ABOVE the green,
+  on the dark cliff face, and on the tan band, all three gone after.
+- **THE FIRST VERSION OF THIS FIX WAS WRONG AND THE DOUBT PASS CAUGHT IT, before
+  a single picture was taken.** It sampled the ray once per whole height level —
+  0.727 tiles on each axis, **1.45 along the `x + y` the screen cares about** —
+  so the tiles the ray crosses BETWEEN samples were never tested. The
+  fresh-context review measured the residue and then measured how far down each
+  cliff face the leftover base pixels sat: **28 of 2987 tufts still over a face,
+  the two worst 17 px and 23 px down a 32 px cliff, both on SHALLOW**, which is
+  to say reeds, which is to say the defect still shipping. It is a tile-by-tile
+  DDA now, entering every tile the ray touches including both at a corner, for
+  about six height lookups instead of four. Against a brute-force silhouette
+  walk: **0 tufts drawn over a top face, 0 over a cliff face, 0 culled while
+  visible**, so the gate asserts zero rather than a bound fitted to a residue.
+- **THE FOREST'S LIGHT NO LONGER HANGS OVER A WORLD THAT IS GONE.** `pbAirChunk`
+  keys on chunk coordinates with no seed and bakes the tiles that were FOREST or
+  DARK FOREST *at build time* with their `groundZ`; the draw consumes those
+  lists with no biome re-check, testing the switch and never `biomeAt`. Nothing
+  ever dropped the caches, so after an Unmaking the SHIPPED forest drew dapples
+  and shafts on the previous world's tiles at the old heights, and a player
+  standing still never evicted them. `pbAirChunks.clear(); pbAirCells.clear();`
+  in `pbOnGroundReset` — `docs/nightly/9c.md`'s own one line, waiting since 28
+  Dec for a slice allowed to move shipped pixels. **`forest9g-reset.gif` is the
+  whole thing in one picture**: rebuilt to a seed where that ground is 25 of 25
+  probes volcanic rock, the branch head draws **96 pale forest dapples pooling on
+  lava-cracked rock** and this build draws **0**.
+- **Frame cost, all six switches on against all off**, at the two spots these
+  tufts live in: x0.985 and x1.071 at the river, x1.031 and x1.037 at the Forest
+  edge, against the 1.15 limit. The occlusion test's own cost is on the
+  chunk-build path, not the frame: `pbBuildTufts` goes from 0.048–0.051 ms a
+  chunk to 0.057–0.063 over 4,320 warm builds, which at three builds a frame is
+  at most +0.035 ms in a 16.7 ms frame.
+
+## JUDGMENT CALLS THIS VERSION
+- **Cull rather than clip.** A tuft whose base pixel a nearer tile covers is not
+  drawn at all, rather than clipped to the part of it that would show. The slice
+  allows "depth-sort or occlusion test, whichever is smaller and cheaper" and a
+  clip is neither; a tuft whose base is behind a cliff is behind the cliff. If
+  the owner wants tall reeds to peek over a one-step bank, that is a look
+  decision and wants its own slice.
+- **`PB_TUFT_OCC_H = 4`** is read off `rawHeight`'s PEAK branch (`2 + round(noise
+  * 2)`) rather than derived symbolically, and the gate scans 1,726,596 tiles
+  every third in both axes to assert nothing stands above it. One-sided on
+  purpose: a tile above the ceiling is what would be missed.
+- **PEAK's `variedZ` jitter, up to +9 px, is left out of the test.** It can only
+  make an occluder taller, so ignoring it under-culls and never over-culls. No
+  tuft biome is PEAK, so it only ever applies to an occluder.
+- **The rebuild GIF uses a FIXED seed** through `debugWorldSeedSet` rather than
+  the Unmaking's random one, because the before half and the after half have to
+  land in the same new world to be comparable. run4's clause drives the real
+  `performWorldReset()`.
+
+## WHAT THE FRESH-CONTEXT REVIEW FOUND
+Eleven findings, and it earned its keep twice: one real defect in the fix (the
+per-level ray above, fixed before any GIF was taken) and three gate assertions
+that proved nothing — `PB_TUFT_OCC_RISE` compared against the same three
+constants (`X === X`), a purity probe calling the function twice in one tick
+(passes for any deterministic function, camera-readers included; it moves the
+player and the camera between calls now), and a sparse one-sided height scan.
+A fourth: step 2's clause asserted `pbAirCells` empty after the reset but never
+non-empty before, so it would have stayed green with the clear deleted — it
+drives `pbDrawAirLight`, the one writer of that map, and asserts both now. Two
+findings are declared trade-offs rather than fixed, three are reported to the
+owner in `docs/nightly/9g.md` section 6, and none was noise. Cross-model
+skipped: non-interactive context. Gate integrity: run4 **2249 -> 2253**, run6
+**35 -> 35**, `debug/run4.js` +399 / -0, no clause silenced or loosened, no
+existing tunable moved.
+
 ### 2026-12-25 (Living World S4 — SAND and DARK FOREST follow-ups, round 2, daily slice 7c) — ON BRANCH `s4/breathing-land`, NOT SHIPPED
 `PIXEL_BIOMES.sand` and `PIXEL_BIOMES.darkforest` both ship **false** and
 nothing here is in `main`. This is not a biome either — it is the owner's

@@ -20761,7 +20761,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       try {
         const aHooks = ['debugWorldInfo', 'debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugWorldSeedSet', 'debugRunWorldReset',
           'debugSetV39', 'debugV39Info', 'debugSetPlayer', 'debugSetCam', 'biomeAt', 'heightAt', 'groundZ', 'pbAirChunk',
-          'pbFrameStart', 'pbDrawAirLight'];
+          'pbFrameStart', 'pbDrawAirLight', 'pbAirFrame'];
         const aMissing = aHooks.filter(k => typeof W[k] !== 'function');
         if (aMissing.length) {
           results.push([`Living World S4 forest light after a reset: the hooks exist (missing: ${aMissing.join(', ')})`, false]);
@@ -20776,27 +20776,36 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
              why every measurement below is taken after it and not before */
           W.debugSetPb({ biomes: { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true } });
 
-          /* a forest-rich neighbourhood of this world, found rather than quoted */
-          let aBest = null;
-          for (let cy = 6; cy < Math.floor(AN / ACH) - 6; cy += 11)
-            for (let cx = 6; cx < Math.floor(AN / ACH) - 6; cx += 13) {
-              let f = 0;
-              for (let q = 0; q < 16; q++) {
-                const b = W.biomeAt(cx * ACH + (q % 4) * 4 + 2, cy * ACH + ((q / 4) | 0) * 4 + 2);
-                if (b === AB.FOREST || b === AB.DARKFOREST) f++;
+          /* a forest-rich neighbourhood of whatever world is loaded, found rather than
+             quoted — it has to be re-found after the reset, because the whole point is
+             that the new world's forest is somewhere else */
+          function aFindForest() {
+            let best = null;
+            for (let cy = 6; cy < Math.floor(AN / ACH) - 6; cy += 11)
+              for (let cx = 6; cx < Math.floor(AN / ACH) - 6; cx += 13) {
+                let f = 0;
+                for (let q = 0; q < 16; q++) {
+                  const b = W.biomeAt(cx * ACH + (q % 4) * 4 + 2, cy * ACH + ((q / 4) | 0) * 4 + 2);
+                  if (b === AB.FOREST || b === AB.DARKFOREST) f++;
+                }
+                if (!best || f > best[2]) best = [cx, cy, f];
               }
-              if (!aBest || f > aBest[2]) aBest = [cx, cy, f];
-            }
-          const aMidX = aBest[0] * ACH + ACH / 2, aMidY = aBest[1] * ACH + ACH / 2;
-          const aChunks = [];
-          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) aChunks.push([aBest[0] + dx, aBest[1] + dy]);
+            const out = [];
+            for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) out.push([best[0] + dx, best[1] + dy]);
+            return { at: best, chunks: out, midX: best[0] * ACH + ACH / 2, midY: best[1] * ACH + ACH / 2 };
+          }
+          const aF1 = aFindForest();
+          const aBest = aF1.at, aMidX = aF1.midX, aMidY = aF1.midY, aChunks = aF1.chunks;
 
-          /* PB_AIR_BUILDS caps builds per FRAME; pbFrameStart resets the counter */
-          function aBuild() {
+          /* PB_AIR_BUILDS caps builds per FRAME, and the budget is zeroed inside
+             pbAirFrame when it sees a new pbFrameNo — pbFrameStart alone does not
+             do it, which is why the first run of this clause only ever got four
+             chunks of twenty-five */
+          function aBuild(chunks) {
             const got = [];
-            for (const [cx, cy] of aChunks) {
-              for (let tries = 0; tries < 8; tries++) {
-                try { W.pbFrameStart(Date.now()); } catch (e) { /* the counter resets on the next frame either way */ }
+            for (const [cx, cy] of chunks) {
+              for (let tries = 0; tries < 12; tries++) {
+                try { W.pbFrameStart(); W.pbAirFrame(Date.now()); } catch (e) { /* the budget resets on the next real frame either way */ }
                 const C = W.pbAirChunk(cx, cy);
                 if (C) { got.push([cx, cy, C]); break; }
               }
@@ -20826,7 +20835,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             return { n: bad.length, say: bad.slice(0, 4), zn: zbad.length, zsay: zbad.slice(0, 3) };
           }
 
-          const A1 = aBuild();
+          const A1 = aBuild(aChunks);
           aFillCells();
           const aBeforeInfo = W.debugPbAirInfo();
           const aSpanBad = A1.lit.filter(([tx, ty, , , cx, cy]) =>
@@ -20845,8 +20854,15 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           /* world B: how many of world A's lit tiles are no longer forest at all?
              That count IS the bug, and it has to be non-zero or this gate proves nothing. */
           const aStale = aStrangers(A1.lit);
-          const A2 = aBuild();
+          /* the OLD chunk coordinates, rebuilt in the new world: whatever they light now
+             must be the NEW world's forest, however little of it there is */
+          const A2 = aBuild(aChunks);
           const aWorldB = aStrangers(A2.lit);
+          /* and the new world's OWN forest, found the same way world A's was, to prove the
+             module rebuilds a full, correct set rather than merely an empty one */
+          const aF2 = aFindForest();
+          const A3 = aBuild(aF2.chunks);
+          const aWorldC = aStrangers(A3.lit);
 
           const aSrc = gameScript;
           const aReset = aSrc.slice(aSrc.indexOf('function pbOnGroundReset()'), aSrc.indexOf('function pbTone('));
@@ -20864,12 +20880,14 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const aClears = (aReset.match(/\.clear\(\)/g) || []).length;
           const aCellWriters = (aSrc.match(/pbAirCells\.set\(/g) || []).length;
 
-          results.push([`Living World S4, THE FOREST'S LIGHT NO LONGER HANGS OVER A WORLD THAT IS GONE — the real Unmaking, driven by performWorldReset() itself through debugRunWorldReset (execAllowed ${aAllowed}, verdict "${aVerdict}", seed ${aSeedA} -> ${aSeedB}): in world ${aSeedA} the air module baked ${A1.got.length} of ${aChunks.length} chunks round the forest at ${aBest[0] * ACH},${aBest[1] * ACH} (${aBest[2]} of 16 probes forest) and put ${A1.lit.length} dapples and shafts on tiles that were all FOREST or DARK FOREST (${aWorldA.n} strangers), each carrying that tile's own groundZ (${aWorldA.zn} off) and each inside its own ${ACH}-tile chunk (${aSpanBad} outside). BOTH static caches were full and both are empty after it: ${aBeforeInfo.chunks} chunks and ${aBeforeInfo.cells} mist cells before, ${aAfterInfo.chunks} and ${aAfterInfo.cells} after — and the mist cells are there to be counted only because this block drove pbDrawAirLight, the one writer of that map in the whole file (${aCellWriters} site). And the drop had to happen: ${aStale.n} of those ${A1.lit.length} lit tiles are NOT forest of any kind in the new world — ${aStale.say.join(', ')} — which is exactly the picture 9c.md reported, light pooling on ground that never had a canopy. Rebuilt in the new world the same ${A2.got.length} chunks light ${A2.lit.length} tiles and ${aWorldB.n} of them is anything but FOREST or DARK FOREST, with ${aWorldB.zn} carrying a stale height — the other half of 9c's finding, since the z is baked beside the tile. The consumer still has NO biome re-check (\`if (dark ? !wantD : !wantF) continue;\` ${aNoRecheck}), so the drop is the only thing standing between a rebuild and a stale dapple, and it is where a rebuild cannot miss it: pbOnGroundReset makes ${aClears} ground drops in its own guarded lines, groundCacheReset calls it, tileCache.clear is patched to call groundCacheReset, and performWorldReset calls tileCache.clear (the whole chain ${aChain}). The two counts above are what catch a swallowed throw in those guards, since the guards cannot report one themselves`,
+          results.push([`Living World S4, THE FOREST'S LIGHT NO LONGER HANGS OVER A WORLD THAT IS GONE — the real Unmaking, driven by performWorldReset() itself through debugRunWorldReset (execAllowed ${aAllowed}, verdict "${aVerdict}", seed ${aSeedA} -> ${aSeedB}): in world ${aSeedA} the air module baked all ${A1.got.length} of ${aChunks.length} chunks round the forest at ${aBest[0] * ACH},${aBest[1] * ACH} (${aBest[2]} of 16 probes forest) and put ${A1.lit.length} dapples and shafts on tiles that were all FOREST or DARK FOREST (${aWorldA.n} strangers), each carrying that tile's own groundZ (${aWorldA.zn} off) and each inside its own ${ACH}-tile chunk (${aSpanBad} outside). BOTH static caches were full and both are empty after it: ${aBeforeInfo.chunks} chunks and ${aBeforeInfo.cells} mist cells before, ${aAfterInfo.chunks} and ${aAfterInfo.cells} after — and the mist cells are there to be counted only because this block drove pbDrawAirLight, the one writer of that map in the whole file (${aCellWriters} site). And the drop had to happen: ${aStale.n} of those ${A1.lit.length} lit tiles are NOT forest of any kind in the new world — ${aStale.say.join(', ')} — which is exactly the picture 9c.md reported, light pooling on ground that never had a canopy. Rebuilt in the new world those same ${A2.got.length} chunk coordinates light ${A2.lit.length} tiles and ${aWorldB.n} of them is anything but FOREST or DARK FOREST — often none at all, since the new world's forest is somewhere else entirely, which is why this clause also goes and FINDS it: the new world's own densest forest at ${aF2.at[0] * ACH},${aF2.at[1] * ACH} (${aF2.at[2]} of 16 probes) builds ${A3.got.length} chunks and lights ${A3.lit.length} tiles, ${aWorldC.n} of them anything but FOREST or DARK FOREST and ${aWorldC.zn} carrying a stale height — the other half of 9c's finding, since the z is baked beside the tile, and proof that what comes back is a full correct set and not merely an empty one. The consumer still has NO biome re-check (\`if (dark ? !wantD : !wantF) continue;\` ${aNoRecheck}), so the drop is the only thing standing between a rebuild and a stale dapple, and it is where a rebuild cannot miss it: pbOnGroundReset makes ${aClears} ground drops in its own guarded lines, groundCacheReset calls it, tileCache.clear is patched to call groundCacheReset, and performWorldReset calls tileCache.clear (the whole chain ${aChain}). The two counts above are what catch a swallowed throw in those guards, since the guards cannot report one themselves`,
             aVerdict === 'reset' && aAllowed === true && aSeedA !== aSeedB &&
             aBeforeInfo.chunks > 0 && aBeforeInfo.cells > 0 &&
             aAfterInfo.chunks === 0 && aAfterInfo.cells === 0 &&
             aWorldA.n === 0 && aWorldA.zn === 0 && aSpanBad === 0 && A1.lit.length > 20 &&
-            aStale.n > 0 && A2.lit.length > 20 && aWorldB.n === 0 && aWorldB.zn === 0 &&
+            A1.got.length === aChunks.length &&
+            aStale.n > 0 && aWorldB.n === 0 && aWorldB.zn === 0 &&
+            A3.got.length === aF2.chunks.length && A3.lit.length > 20 && aWorldC.n === 0 && aWorldC.zn === 0 &&
             aNoRecheck && aChain && aClears === 3 && aCellWriters === 1]);
         }
       } catch (e) { results.push(['Living World S4 forest light after a reset: the block runs without throwing (' + (e && e.message) + ')', false]); }
