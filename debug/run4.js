@@ -20509,32 +20509,45 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        with rock, not water, at their own base pixel) and 9e.md recorded that
        `coast` shipping true made it live in `main` — and that the SAME pass
        draws the shipped Plains and Forest tufts, which had never been
-       measured. The fix is pbTuftHidden, an occlusion test evaluated ONCE per
-       tuft inside pbBuildTufts.
+       measured. The fix is pbTuftHidden, a ray walked ONCE per tuft inside
+       pbBuildTufts.
 
        This block measures the fix against its OWN silhouette walk, not
        against pbTuftHidden: gtHidden below re-derives, from IW2/IH2/HZ and
-       heightAt alone, which nearer tile's painted silhouette (top diamond,
-       south face or east face) covers a tuft's base pixel, exactly the way
-       drawGroundTile paints them. A gate that asked pbTuftHidden whether
-       pbTuftHidden was right would pass on any arithmetic at all.
+       heightAt alone, which nearer tile's painted silhouette covers a tuft's
+       base pixel — top diamond, south face and east face, the same quads
+       drawGroundTile fills, down to its `Math.max(-1, hS)` drop — and it
+       records how far DOWN a face the pixel sits. A gate that asked
+       pbTuftHidden whether pbTuftHidden was right would pass on any
+       arithmetic at all, which is also why no clause here compares
+       PB_TUFT_OCC_RISE with an expression built out of the same three
+       constants: that is X === X. What proves the ray's slope is the
+       agreement below, over thousands of tufts, between two independent
+       derivations — a wrong slope could not hold it.
 
-       Two-sided, and that is the point. Clause 2 proves the defect is GONE
-       (no drawn tuft has a nearer tile's TOP FACE at its base pixel) and
-       clause 3 proves nothing VISIBLE was culled — which is the failure mode
-       a cull invites, and the one that would quietly thin the shipped Plains.
-       The residue clause 2 does print is real and is not papered over: a tuft
-       whose base sits on the cliff FACE of a tile one step off its own screen
-       column is still drawn, because the column ray cast does not look
-       sideways. It is bounded here, reported in docs/nightly/9g.md, and it is
-       a partial overlap at a tile boundary, not a reed standing on a cliff.
-       ==================================================================== */
+       Two-sided. Clause 2 proves the defect is GONE and clause 3 proves
+       nothing VISIBLE was culled. Clause 3 guards a direction that
+       `heightAt(...) >= ray` cannot fail by construction — a height field at
+       or above a ray blocks it, so over-culling needs the offset's SIGN to be
+       wrong — and it is kept for exactly that: it is the clause a sign
+       inversion trips, and it is the one that would catch a cull quietly
+       thinning the shipped Plains. It is not sold as more than that.
+
+       The first version of this fix sampled the ray once per whole height
+       level, 0.727 tiles on each axis and 1.45 along the x + y the screen
+       cares about, and so never tested the tiles the ray crosses BETWEEN two
+       samples. The fresh-context review measured the residue that left — 28
+       of 2987 tufts still over a cliff face, the two worst with their base
+       pixel 17 and 23 px down a 32 px face, both on SHALLOW, which is to say
+       reeds — and clause 2 now asserts that residue at ZERO rather than under
+       a bound fitted to it. ================================================ */
     {
       const W = window;
-      let gSeed = null, gPb = null;
+      let gSeed = null, gPb = null, gPlayer = null;
       try {
         const gHooks = ['debugWorldInfo', 'debugPbInfo', 'debugSetPb', 'debugWorldSeedSet', 'biomeAt', 'heightAt',
-          'hash2', 'pbTuftPlan', 'pbBuildTufts', 'pbTuftHidden', 'arenaFloorAt', 'distToSeg'];
+          'hash2', 'pbTuftPlan', 'pbBuildTufts', 'pbTuftHidden', 'arenaFloorAt', 'distToSeg', 'pbOn',
+          'debugSetPlayer', 'debugSetCam'];
         const gMissing = gHooks.filter(k => typeof W[k] !== 'function');
         if (gMissing.length) {
           results.push([`Living World S4 tuft occlusion: the hooks exist (missing: ${gMissing.join(', ')})`, false]);
@@ -20542,55 +20555,55 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const GI = W.debugWorldInfo(), GB = GI.B, GN = GI.N;
           const GBN = {}; for (const k in GB) GBN[GB[k]] = k;
           gSeed = W.debugWorldSeedSet(123456789);
+          gPlayer = W.debugWorldInfo().player;
           gPb = Object.assign({}, W.debugPbInfo().PIXEL_BIOMES);
           W.debugSetPb({ biomes: { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true } });
           const PBI = W.debugPbInfo();
-          const gIW2 = PBI.IW2, gIH2 = PBI.IH2, gHZ = PBI.HZ, gOCCH = PBI.PB_TUFT_OCC_H, gSTEP = PBI.PB_TUFT_OCC_STEP;
-          const SPAWN = GI.SPAWN, SF = { x: SPAWN.x + 4, y: SPAWN.y + 2 };
+          const gIW2 = PBI.IW2, gIH2 = PBI.IH2, gHZ = PBI.HZ, gOCCH = PBI.PB_TUFT_OCC_H;
           const CH = 16;                                   // PB_TUFT_CHUNK, pinned below off the built list's own span
 
-          /* the gate's OWN answer: walk every nearer tile round the base pixel and ask
-             whether drawGroundTile's painted silhouette covers it. Returns
-             ['', ...] for nothing, or ['top' | 'Sface' | 'Eface', u, v, h]. */
           function gtVariedZ(tx, ty) {
             const h = W.heightAt(tx, ty), z = Math.max(0, h) * gHZ;
             return (h >= 0 && W.biomeAt(tx, ty) === GB.PEAK) ? z + W.hash2(tx, ty, 73) * 9 : z;
           }
+          /* the gate's OWN answer, and how deep into a face it lands:
+             null, or ['top'|'Sface'|'Eface', u, v, h, pxDownTheFace, faceHeightPx] */
           function gtHidden(gx, gy, z) {
             const sx = (gx - gy) * gIW2, sy = (gx + gy) * gIH2 - z;     // camera-independent: camOX/camOY cancel
             const t0 = Math.floor(gx) + Math.floor(gy);
             let top = null, face = null;
-            for (let u = Math.floor(gx) - 1; u <= Math.floor(gx) + 6; u++)
-              for (let v = Math.floor(gy) - 1; v <= Math.floor(gy) + 6; v++) {
+            for (let u = Math.floor(gx) - 1; u <= Math.floor(gx) + 7; u++)
+              for (let v = Math.floor(gy) - 1; v <= Math.floor(gy) + 7; v++) {
                 if (u + v <= t0) continue;                                // drawn before this tuft's own tile
                 if (u < 0 || v < 0 || u >= GN || v >= GN) continue;
                 const h = W.heightAt(u, v); if (h < 0) continue;
                 const zT = gtVariedZ(u, v);
                 const cx = (u - v) * gIW2, cy = (u + v + 1) * gIH2 - zT;  // worldToScreen(u + .5, v + .5, zT), origin-relative
-                if (Math.abs(sx - cx) / gIW2 + Math.abs(sy - cy) / gIH2 <= 1) { if (!top) top = ['top', u, v, h]; continue; }
+                if (Math.abs(sx - cx) / gIW2 + Math.abs(sy - cy) / gIH2 <= 1) { if (!top) top = ['top', u, v, h, 0, 0]; continue; }
                 const hS = W.heightAt(u, v + 1), hE = W.heightAt(u + 1, v);
                 if (h > Math.max(-1, hS) && sx >= cx - gIW2 && sx <= cx) {
                   const drop = zT - Math.max(-1, hS) * gHZ, yTop = cy + gIH2 * ((sx - cx + gIW2) / gIW2);
-                  if (sy >= yTop && sy <= yTop + drop && !face) face = ['Sface', u, v, h];
+                  if (sy >= yTop && sy <= yTop + drop && !face) face = ['Sface', u, v, h, +(sy - yTop).toFixed(1), +drop.toFixed(1)];
                 }
                 if (h > Math.max(-1, hE) && sx >= cx && sx <= cx + gIW2) {
                   const drop = zT - Math.max(-1, hE) * gHZ, yTop = cy + gIH2 * ((cx + gIW2 - sx) / gIW2);
-                  if (sy >= yTop && sy <= yTop + drop && !face) face = ['Eface', u, v, h];
+                  if (sy >= yTop && sy <= yTop + drop && !face) face = ['Eface', u, v, h, +(sy - yTop).toFixed(1), +drop.toFixed(1)];
                 }
               }
-            return top || face || ['', 0, 0, 0];
+            return top || face || null;
           }
 
-          /* the candidate list pbBuildTufts starts from, re-derived from pbTuftPlan and the
-             same two skips, so the KEPT list can be subtracted from it */
+          /* the candidate list pbBuildTufts starts from: pbTuftPlan and ALL THREE of its
+             skips, so the KEPT list can be subtracted from it */
           function gtPlan(cx, cy) {
             const out = [], x0 = cx * CH, y0 = cy * CH;
-            let arena = 0, trail = 0;
+            let arena = 0, trail = 0, offSwitch = 0;
             for (let ty = y0; ty < y0 + CH; ty++) for (let tx = x0; tx < x0 + CH; tx++) {
               if (tx < 0 || ty < 0 || tx >= GN || ty >= GN) continue;
               const b = W.biomeAt(tx, ty);
+              if (!W.pbOn(b)) { offSwitch++; continue; }
               if (W.arenaFloorAt(tx, ty, b)) { arena++; continue; }
-              if (W.distToSeg(tx + 0.5, ty + 0.5, SPAWN.x, SPAWN.y, SF.x, SF.y) < 0.9) { trail++; continue; }
+              if (W.distToSeg(tx + 0.5, ty + 0.5, GI.SPAWN.x, GI.SPAWN.y, GI.SPAWN.x + 4, GI.SPAWN.y + 2) < 0.9) { trail++; continue; }
               const plan = W.pbTuftPlan(tx, ty, b);
               if (!plan || !plan[0]) continue;
               for (let i = 0; i < plan[0]; i++) {
@@ -20599,26 +20612,30 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                 out.push([gx, gy, Math.max(0, W.heightAt(tx, ty)) * gHZ, b]);
               }
             }
-            return { list: out, arena, trail };
+            return { list: out, arena, trail, offSwitch };
           }
 
-          /* an unbiased spread of tuft chunks over the whole map, plus the volcanic river
-             chunk 9d and 9e stood in (901, 1716) */
           const gChunks = [];
           for (let cy = 4; cy < Math.floor(GN / CH) - 4; cy += 23)
             for (let cx = 4; cx < Math.floor(GN / CH) - 4; cx += 29) gChunks.push([cx, cy]);
-          gChunks.push([Math.floor(901 / CH), Math.floor(1716 / CH)]);
+          gChunks.push([Math.floor(901 / CH), Math.floor(1716 / CH)]);   // the volcanic river chunk 9d and 9e stood in
+          const gHidden0 = W.debugPbInfo().stats.tuftsHidden;
           let gCand = 0, gKept = 0, gArena = 0, gTrail = 0;
           let gKeptTop = 0, gKeptFace = 0, gCulledVisible = 0, gCulledTop = 0, gCulledFace = 0;
           const gByB = {}, gKeptEx = [], gCulledEx = [];
-          let gBadSpan = 0, gBadZ = 0;
+          let gBadSpan = 0, gBadZ = 0, gDeepest = null;
           for (const [cx, cy] of gChunks) {
             const L = W.pbBuildTufts(cx, cy);
             const P = gtPlan(cx, cy);
             gArena += P.arena; gTrail += P.trail;
+            /* pbBuildTufts returns a Float32Array, so every kept coordinate is its candidate
+               rounded to single precision. Keying on the raw double would match almost nothing
+               and count the whole plan as culled — it did, on the first run of this clause.
+               Math.fround is that exact rounding, so the keys agree bit for bit or the tuft
+               really was dropped. */
             const keptKey = new Set();
             for (let i = 0; i < L.length; i += 6) {
-              keptKey.add(L[i].toFixed(5) + '|' + L[i + 1].toFixed(5));
+              keptKey.add(L[i] + '|' + L[i + 1]);
               const x = L[i], y = L[i + 1], z = L[i + 2], b = L[i + 5];
               if (Math.floor(x) < cx * CH || Math.floor(x) >= cx * CH + CH ||
                   Math.floor(y) < cy * CH || Math.floor(y) >= cy * CH + CH) gBadSpan++;   // pins PB_TUFT_CHUNK = 16
@@ -20626,56 +20643,72 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               const t = gtHidden(x, y, z);
               const nm = GBN[b] || b;
               gByB[nm] = gByB[nm] || { kept: 0, culled: 0 };
-              gByB[nm].kept++;
-              if (t[0] === 'top') { gKeptTop++; if (gKeptEx.length < 4) gKeptEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} over ${GBN[W.biomeAt(t[1], t[2])]} h${t[3]}`); }
-              else if (t[0]) { gKeptFace++; if (gKeptEx.length < 4 && gKeptTop === 0) gKeptEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} on the ${t[0]} of ${GBN[W.biomeAt(t[1], t[2])]} h${t[3]}`); }
-              gKept++;
+              gByB[nm].kept++; gKept++;
+              if (!t) continue;
+              if (t[0] === 'top') gKeptTop++; else gKeptFace++;
+              if (!gDeepest || t[4] > gDeepest[0]) gDeepest = [t[4], `${nm} ${x.toFixed(2)},${y.toFixed(2)} ${t[4]} px down the ${t[5]} px ${t[0]} of ${GBN[W.biomeAt(t[1], t[2])]} h${t[3]}`];
+              if (gKeptEx.length < 4) gKeptEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} ${t[0]} of ${GBN[W.biomeAt(t[1], t[2])]} h${t[3]}`);
             }
             for (const [x, y, z, b] of P.list) {
               gCand++;
-              if (keptKey.has(x.toFixed(5) + '|' + y.toFixed(5))) continue;
+              if (keptKey.has(Math.fround(x) + '|' + Math.fround(y))) continue;
               const nm = GBN[b] || b;
               gByB[nm] = gByB[nm] || { kept: 0, culled: 0 };
               gByB[nm].culled++;
               const t = gtHidden(x, y, z);
-              if (t[0] === 'top') gCulledTop++;
-              else if (t[0]) gCulledFace++;
-              else { gCulledVisible++; if (gCulledEx.length < 4) gCulledEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} h${W.heightAt(Math.floor(x), Math.floor(y))}`); }
+              if (!t) { gCulledVisible++; if (gCulledEx.length < 4) gCulledEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} h${W.heightAt(Math.floor(x), Math.floor(y))}`); }
+              else if (t[0] === 'top') gCulledTop++; else gCulledFace++;
             }
           }
           const gCulled = gCand - gKept;
+          const gHiddenD = W.debugPbInfo().stats.tuftsHidden - gHidden0;
           const gByBSay = Object.keys(gByB).sort().map(k => `${k} ${gByB[k].kept} drawn / ${gByB[k].culled} hidden`).join(', ');
 
-          /* the test is a pure function of the three numbers it is built from */
-          const gStepWant = gHZ / (2 * gIH2);
-          let gPure = true;
-          for (let q = 0; q < 200; q++) {
-            const x = 300 + q * 7.13, y = 900 + q * 11.37, z = Math.max(0, W.heightAt(Math.floor(x), Math.floor(y))) * gHZ;
-            if (W.pbTuftHidden(x, y, z) !== W.pbTuftHidden(x, y, z)) gPure = false;
+          /* the answer does not move when the camera and the player do. Two calls in the same
+             tick would pass for any deterministic function, camera-reading ones included. */
+          const gProbes = [];
+          for (let q = 0; q < 160; q++) {
+            const x = 300 + q * 17.13, y = 900 + q * 11.37;
+            gProbes.push([x, y, Math.max(0, W.heightAt(Math.floor(x), Math.floor(y))) * gHZ]);
           }
-          /* the world's tallest painted top really is PB_TUFT_OCC_H */
-          let gMaxH = -9;
-          for (let ty = 40; ty < GN - 40; ty += 37) for (let tx = 40; tx < GN - 40; tx += 41) {
-            const h = W.heightAt(tx, ty); if (h > gMaxH) gMaxH = h;
+          const gA = gProbes.map(([x, y, z]) => W.pbTuftHidden(x, y, z) ? 1 : 0);
+          W.debugSetPlayer({ x: 2400.5, y: 2400.5 }); W.debugSetCam(2400.5, 2400.5);
+          const gB = gProbes.map(([x, y, z]) => W.pbTuftHidden(x, y, z) ? 1 : 0);
+          W.debugSetPlayer({ x: 120.5, y: 3900.5 }); W.debugSetCam(120.5, 3900.5);
+          const gC = gProbes.map(([x, y, z]) => W.pbTuftHidden(x, y, z) ? 1 : 0);
+          const gMoved = gA.filter((v, i) => v !== gB[i] || v !== gC[i]).length;
+
+          /* the ceiling the walk stops at, one-sided in the direction that matters: a tile
+             ABOVE it would be missed, so the scan looks for one */
+          let gMaxH = -9, gOver = 0, gScanned = 0;
+          for (let ty = 30; ty < GN - 30; ty += 3) for (let tx = 30; tx < GN - 30; tx += 3) {
+            const h = W.heightAt(tx, ty); gScanned++;
+            if (h > gMaxH) gMaxH = h;
+            if (h > gOCCH) gOver++;
           }
-          /* it is a BUILD-time test, not a per-frame one: one call site, and it is in
-             pbBuildTufts, not in pbDrawTufts */
+
           const gSrcCalls = gameScript.split('pbTuftHidden(').length - 1;   // 1 declaration + 1 call
-          const gDrawBody = gameScript.slice(gameScript.indexOf('function pbDrawTufts('),
-                                             gameScript.indexOf('TREES — the same trees in the same places'));
-          const gBuildBody = gameScript.slice(gameScript.indexOf('function pbBuildTufts('),
-                                              gameScript.indexOf('const PB_TUFT_BOX'));
-          const gDrawClean = gDrawBody.indexOf('pbTuftHidden') < 0 && gDrawBody.indexOf('heightAt') < 0;
-          const gBuildHas = gBuildBody.indexOf('if (pbTuftHidden(gx, gy, gz))') > 0;
+          const gDrawAt = gameScript.indexOf('function pbDrawTufts('), gTreesAt = gameScript.indexOf('TREES — the same trees in the same places');
+          const gBuildAt = gameScript.indexOf('function pbBuildTufts('), gBoxAt = gameScript.indexOf('const PB_TUFT_BOX');
+          const gSlicesOk = gDrawAt > 0 && gTreesAt > gDrawAt && gBuildAt > 0 && gBoxAt > gBuildAt;   // an inverted pair would make a slice '' and pass vacuously
+          const gDrawBody = gSlicesOk ? gameScript.slice(gDrawAt, gTreesAt) : '';
+          const gBuildBody = gSlicesOk ? gameScript.slice(gBuildAt, gBoxAt) : '';
+          const gDrawClean = gSlicesOk && gDrawBody.indexOf('pbTuftHidden') < 0 && gDrawBody.indexOf('heightAt') < 0;
+          const gBuildHas = gSlicesOk && gBuildBody.indexOf('if (pbTuftHidden(gx, gy, gz))') > 0;
+          const gIsDDA = gameScript.indexOf('if (nx <= ny) { tx++; nx += 1; } else { ty++; ny += 1; }') > 0 &&
+                         gameScript.indexOf('if (heightAt(tx, ty) >= h0 + t * PB_TUFT_OCC_RISE) return true;') > 0 &&
+                         gameScript.indexOf('const PB_TUFT_OCC_RISE = 2 * IH2 / HZ;') > 0;
+          const gForgePinned = gameScript.indexOf('const SPAWN_FORGE = { x: SPAWN.x + 4, y: SPAWN.y + 2 };') > 0;
 
-          results.push([`Living World S4 tufts, the occlusion test's arithmetic is the PROJECTION's own inverse and is read off the code: one height level moves a screen column ${gSTEP} of a tile along BOTH world axes (HZ ${gHZ} / (2 * IH2 ${gIH2}) = ${gStepWant}, ${gSTEP === gStepWant ? 'the same' : 'MISMATCH'}), which is PB_AIR_SHIFT's own number for PB_AIR_SHIFT's own reason, and the ceiling it climbs to is PB_TUFT_OCC_H ${gOCCH} against a tallest painted top of ${gMaxH} actually found on this map — so the loop never stops below the highest ground there is and never walks past it. The test is a pure function of (gx, gy, z) with no camera, no player and no clock in it (${gPure ? '200 of 200 probes answered twice the same' : 'NOT PURE'}), and it runs ONCE PER TUFT AT BUILD TIME: ${gSrcCalls} appearances of \`pbTuftHidden(\` in the whole file (its declaration and its one call), the call is inside pbBuildTufts (${gBuildHas}), and pbDrawTufts names neither it nor heightAt (${gDrawClean}) — which is why the live pass costs LESS than it did and not more`,
-            gSTEP === gStepWant && gOCCH === 4 && gMaxH === gOCCH && gPure && gSrcCalls === 2 && gBuildHas && gDrawClean]);
+          results.push([`Living World S4 tufts, the occlusion test is a RAY WALKED ONCE PER TUFT AT BUILD TIME, and it reads nothing but the ground: ${gSrcCalls} appearances of \`pbTuftHidden(\` in the whole file (its declaration and its one call), the call sits in pbBuildTufts (${gBuildHas}) and pbDrawTufts names neither it nor heightAt (${gDrawClean}, both slices well-ordered ${gSlicesOk} so neither test can pass on an empty string) — which is why the live pass costs LESS than it did and not more. It is a tile-by-tile DDA and not a per-level sample (${gIsDDA}), which is the defect the fresh-context review found in this slice's own first version. Its answer does not move when the world's two moving things do: over ${gProbes.length} fixed positions, ${gMoved} answers changed across a player and camera standing at the harness spot, then at 2400,2400, then at 120,3900 — a same-tick repeat would have proved nothing, since a function that read \`cam\` would repeat too. The walk stops at PB_TUFT_OCC_H ${gOCCH}, and a DENSE scan of ${gScanned} tiles, every third in both axes, finds a tallest painted top of ${gMaxH} and ${gOver} tiles above the ceiling — the direction that matters, because a tile above it would be MISSED. The counter is real, not decorative: pbStats.tuftsHidden advanced by ${gHiddenD} over this block's ${gChunks.length} builds against the ${gCulled} this block counted. And the spawn-trail skip's duplicated forge constant is pinned to the file's own (${gForgePinned})`,
+            gSrcCalls === 2 && gBuildHas && gDrawClean && gSlicesOk && gIsDDA && gForgePinned &&
+            gMoved === 0 && gOCCH === 4 && gMaxH === gOCCH && gOver === 0 && gScanned > 1000000 &&
+            gHiddenD === gCulled]);
 
-          results.push([`Living World S4 tufts, THE DEFECT IS GONE — not one tuft in a built list is drawn over a nearer tile's TOP FACE: over ${gChunks.length} tuft chunks spread across the whole ${GN}x${GN} map, the volcanic river chunk 9d and 9e stood in among them, pbBuildTufts kept ${gKept} tufts of ${gCand} the plan placed (${gCulled} culled, ${(100 * gCulled / Math.max(1, gCand)).toFixed(2)}%), and a silhouette walk this block derives ITSELF from IW2/IH2/HZ and heightAt — the top diamond, the south face and the east face exactly as drawGroundTile paints them, over every nearer tile round the base pixel — finds a nearer tile's TOP at the base pixel of ${gKeptTop} of them. The residue it does find is the cliff FACE of a tile one step off the tuft's own screen column, which a column ray cast cannot see sideways: ${gKeptFace} of ${gKept} (${(100 * gKeptFace / Math.max(1, gKept)).toFixed(2)}%, bound 1.50%), a partial overlap at a tile boundary and NOT a reed standing on a cliff — it is reported in docs/nightly/9g.md rather than papered over${gKeptEx.length ? '; first few: ' + gKeptEx.join(' | ') : ''}. Every kept tuft also lies inside its own 16-tile chunk (${gBadSpan} outside) and carries groundZ's own clamped datum (${gBadZ} off), so the list the pass reads is the list this clause measured`,
-            gKeptTop === 0 && gKept > 500 && gCulled > 0 && gBadSpan === 0 && gBadZ === 0 &&
-            gKeptFace / Math.max(1, gKept) <= 0.015]);
+          results.push([`Living World S4 tufts, THE DEFECT IS GONE, with NO residue and no bound fitted to one — over ${gChunks.length} tuft chunks spread across the whole ${GN}x${GN} map, the volcanic river chunk 9d and 9e stood in among them, pbBuildTufts kept ${gKept} tufts of ${gCand} the plan placed (${gCulled} culled, ${(100 * gCulled / Math.max(1, gCand)).toFixed(2)}%), and a silhouette walk this block derives ITSELF from IW2/IH2/HZ and heightAt — the top diamond, the south face and the east face, the same quads drawGroundTile fills down to its own Math.max(-1, hS) drop, over every nearer tile round the base pixel — finds a nearer tile at the base pixel of ${gKeptTop} of them by its TOP and ${gKeptFace} by a cliff FACE. The face count is the one this slice's first version got wrong: it sampled the ray once a height level, 1.45 tiles along the x + y the screen cares about, so the tiles the ray crosses BETWEEN samples went untested and 28 of 2987 tufts stayed over a face — the two worst 17 and 23 px down a 32 px cliff, both SHALLOW, which is to say reeds, which is to say 9d.md's defect still shipping. The walk enters every tile the ray touches now, so the assertion is ZERO and not a percentage under a ceiling, and the deepest face overlap left in ${gKept} tufts is ${gDeepest ? gDeepest[1] : 'none — no kept tuft touches a nearer tile at all'}${gKeptEx.length ? '; ' + gKeptEx.join(' | ') : ''}. Every kept tuft also lies inside its own ${CH}-tile chunk (${gBadSpan} outside) and carries groundZ's own clamped datum (${gBadZ} off), so the list the pass reads is the list this clause measured`,
+            gKeptTop === 0 && gKeptFace === 0 && gKept > 500 && gCulled > 0 && gBadSpan === 0 && gBadZ === 0]);
 
-          results.push([`Living World S4 tufts, and NOTHING VISIBLE WAS CULLED — the failure a cull invites, which here would quietly thin the shipped Plains: of the ${gCulled} tufts pbBuildTufts dropped, the same independent walk says ${gCulledTop} were under a nearer tile's top face and ${gCulledFace} under a cliff face, and ${gCulledVisible} were standing in the open${gCulledEx.length ? ' (' + gCulledEx.join(' | ') + ')' : ''}. It is not the reeds' problem alone and the shipped biomes prove it: ${gByBSay} — the same flat pass draws them all, which is what 9d.md named and could not measure. The arena floor (${gArena} tiles) and the spawn trail (${gTrail}) are the two skips that were already there and this clause steps round them exactly as pbBuildTufts does, so the candidate count it subtracts from is the same one the build starts from`,
+          results.push([`Living World S4 tufts, and NOTHING VISIBLE WAS CULLED — of the ${gCulled} tufts pbBuildTufts dropped, the same independent walk says ${gCulledTop} were under a nearer tile's top face, ${gCulledFace} under a cliff face and ${gCulledVisible} were standing in the open${gCulledEx.length ? ' (' + gCulledEx.join(' | ') + ')' : ''}. This direction cannot fail while the ray's offset has the right SIGN — a height field at or above a ray blocks it, full stop — and that is exactly what the clause is for: it is what an inverted offset trips, and what would catch a cull quietly thinning the shipped Plains. It is not the reeds' problem alone and the shipped biomes prove it: ${gByBSay} — the same flat pass draws them all, which is what 9d.md named and could not measure. The three skips that were already there are stepped round exactly as pbBuildTufts steps round them — the arena floor (${gArena} tiles), the spawn trail (${gTrail}) and a biome whose switch is off (${gChunks.length} chunks, all six switches forced ON for this block) — so the candidate count subtracted from is the one the build starts from`,
             gCulledVisible === 0 && gCulled === gCulledTop + gCulledFace + gCulledVisible &&
             (gByB.PLAINS ? gByB.PLAINS.culled > 0 : false) && (gByB.SHALLOW ? gByB.SHALLOW.culled > 0 : false)]);
         }
@@ -20683,6 +20716,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       finally {
         try { if (gPb) W.debugSetPb({ biomes: gPb }); } catch (e) { /* the switches were already back */ }
         try { if (gSeed !== null) W.debugWorldSeedSet(gSeed); } catch (e) { /* the world was already back */ }
+        try { if (gPlayer) { W.debugSetPlayer({ x: gPlayer.x, y: gPlayer.y, hp: gPlayer.hp }); W.debugSetCam(gPlayer.x, gPlayer.y); } } catch (e) { /* the player was already back */ }
       }
     }
 
@@ -20699,21 +20733,35 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
        world's tiles, at the old heights. `forest` ships true; this was live in
        `main`.
 
-       This block drives the REAL Unmaking. Not a stand-in: it sets the admin
-       role and the arming key and calls debugRunWorldReset(), which is
-       performWorldReset() itself — the countdown's own executor, the path a
-       player's world actually takes. That is why this block is LAST in the
-       file: a real reset rewrites worldSeed, clears basePieces and
-       chestContents, strips Elder pets and re-spawns the player, so nothing
-       may run after it. It hands the seed, the player and the event flags
-       back in its own finally all the same.
-       ==================================================================== */
+       This block drives the REAL Unmaking: it sets the admin role and the
+       arming key and calls debugRunWorldReset(), which is performWorldReset()
+       itself, the countdown's own executor. It is LAST in the file because a
+       real reset rewrites worldSeed, clears basePieces and chestContents,
+       strips Elder pets and re-spawns the player, and this block's finally
+       hands back only the seed, the switches, the player and the event flags —
+       NOT basePieces, NOT the Elder pets, and NOT the wild and mob rosters
+       buildFeatureList re-rolls off Math.random (debugWorldSeedSet's own doc
+       warns that a gate must never compare wild or mob state across it). The
+       first version of this comment said nothing may run after a reset at all;
+       the fresh-context review corrected it — run4 already resets once at the
+       v39 Unmaking clause with ~15,000 lines of gates after it. What is true
+       is that nothing may run after THIS block, because of the half-restored
+       world, and the ordering is a contract nothing enforces. A clause
+       appended below this one inherits it.
+
+       BOTH caches are proven, not just the cheap one. pbAirCells is written
+       in exactly one place, the mist loop inside pbDrawAirLight, so the block
+       drives that pass before it measures; the first version of this clause
+       asserted `cells === 0` after the reset without ever asserting it was
+       non-zero before, which the review showed would stay green with
+       pbAirCells.clear() deleted outright. ============================== */
     {
       const W = window;
       let aSeed = null, aPb = null, aPlayer = null, aRole = null;
       try {
         const aHooks = ['debugWorldInfo', 'debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugWorldSeedSet', 'debugRunWorldReset',
-          'debugSetV39', 'debugV39Info', 'debugSetPlayer', 'debugSetCam', 'biomeAt', 'heightAt', 'groundZ', 'pbAirChunk', 'pbFrameStart'];
+          'debugSetV39', 'debugV39Info', 'debugSetPlayer', 'debugSetCam', 'biomeAt', 'heightAt', 'groundZ', 'pbAirChunk',
+          'pbFrameStart', 'pbDrawAirLight'];
         const aMissing = aHooks.filter(k => typeof W[k] !== 'function');
         if (aMissing.length) {
           results.push([`Living World S4 forest light after a reset: the hooks exist (missing: ${aMissing.join(', ')})`, false]);
@@ -20721,9 +20769,11 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
           const AI = W.debugWorldInfo(), AB = AI.B, AN = AI.N;
           const ABN = {}; for (const k in AB) ABN[AB[k]] = k;
           const ACH = 16;                                  // PB_AIR_CH, pinned below off the built chunk's own span
+          aPlayer = W.debugWorldInfo().player;             // captured BEFORE the seed moves, so the restore puts him back in HIS world
           aSeed = W.debugWorldSeedSet(123456789);
-          aPlayer = W.debugWorldInfo().player;
           aPb = Object.assign({}, W.debugPbInfo().PIXEL_BIOMES);
+          /* this also empties both caches on its way through groundCacheReset, which is
+             why every measurement below is taken after it and not before */
           W.debugSetPb({ biomes: { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true } });
 
           /* a forest-rich neighbourhood of this world, found rather than quoted */
@@ -20737,6 +20787,7 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
               }
               if (!aBest || f > aBest[2]) aBest = [cx, cy, f];
             }
+          const aMidX = aBest[0] * ACH + ACH / 2, aMidY = aBest[1] * ACH + ACH / 2;
           const aChunks = [];
           for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) aChunks.push([aBest[0] + dx, aBest[1] + dy]);
 
@@ -20757,17 +20808,26 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
             }
             return { got, lit };
           }
+          /* the ONLY writer of pbAirCells is the mist loop inside this pass */
+          function aFillCells() {
+            W.debugSetPlayer({ x: aMidX + 0.5, y: aMidY + 0.5 }); W.debugSetCam(aMidX + 0.5, aMidY + 0.5);
+            for (let f = 0; f < 3; f++) {
+              try { W.pbFrameStart(Date.now()); } catch (e) { /* the counter resets on the next frame either way */ }
+              try { W.pbDrawAirLight(aMidX - 30, aMidX + 30, aMidY - 30, aMidY + 30, Date.now(), 1280, 720); } catch (e) { /* counted by the cells reading below */ }
+            }
+          }
           function aStrangers(lit) {
             const bad = [], zbad = [];
-            for (const [tx, ty, what, z, cx, cy] of lit) {
+            for (const [tx, ty, what, z] of lit) {
               const b = W.biomeAt(tx, ty);
-              if (b !== AB.FOREST && b !== AB.DARKFOREST) { if (bad.length < 4) bad.push(`${what} at ${tx},${ty} is now ${ABN[b]}`); else bad.push(1); }
-              if (z !== W.groundZ(tx + 0.5, ty + 0.5) && zbad.length < 4) zbad.push(`${what} at ${tx},${ty} z ${z} vs ${W.groundZ(tx + 0.5, ty + 0.5)}`);
+              if (b !== AB.FOREST && b !== AB.DARKFOREST) bad.push(`${what} at ${tx},${ty} is now ${ABN[b]}`);
+              if (z !== W.groundZ(tx + 0.5, ty + 0.5)) zbad.push(`${what} at ${tx},${ty} z ${z} vs ${W.groundZ(tx + 0.5, ty + 0.5)}`);
             }
-            return { n: bad.length, say: bad.filter(x => x !== 1), zn: zbad.length, zsay: zbad };
+            return { n: bad.length, say: bad.slice(0, 4), zn: zbad.length, zsay: zbad.slice(0, 3) };
           }
 
           const A1 = aBuild();
+          aFillCells();
           const aBeforeInfo = W.debugPbAirInfo();
           const aSpanBad = A1.lit.filter(([tx, ty, , , cx, cy]) =>
             tx < cx * ACH || tx >= cx * ACH + ACH || ty < cy * ACH || ty >= cy * ACH + ACH).length;
@@ -20799,14 +20859,18 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
                          aSrc.indexOf('tileCache.clear = function () { clearTiles(); groundCacheReset(); };') > 0 &&
                          aWr.indexOf('tileCache.clear();') > 0;
           const aNoRecheck = aSrc.indexOf('if (dark ? !wantD : !wantF) continue;') > 0;
-          const aClears = (aReset.match(/catch \(e\) \{ \/\* not initialised yet: nothing to drop \*\/ \}/g) || []).length;
+          /* the clears themselves, not the comment beside them: four .clear()/.delete() ground
+             drops and the mist freeze's four zeroed fields */
+          const aClears = (aReset.match(/\.clear\(\)/g) || []).length;
+          const aCellWriters = (aSrc.match(/pbAirCells\.set\(/g) || []).length;
 
-          results.push([`Living World S4, THE FOREST'S LIGHT NO LONGER HANGS OVER A WORLD THAT IS GONE — the real Unmaking, driven by performWorldReset() itself through debugRunWorldReset (execAllowed ${aAllowed}, verdict "${aVerdict}", seed ${aSeedA} -> ${aSeedB}): in world ${aSeedA} the air module baked ${A1.got.length} of ${aChunks.length} chunks round the forest at ${aBest[0] * ACH},${aBest[1] * ACH} (${aBest[2]} of 16 probes forest) and put ${A1.lit.length} dapples and shafts on tiles that were all FOREST or DARK FOREST (${aWorldA.n} strangers), each carrying that tile's own groundZ (${aWorldA.zn} off) and each inside its own ${ACH}-tile chunk (${aSpanBad} outside). The reset emptied both static caches: ${aBeforeInfo.chunks} chunks and ${aBeforeInfo.cells} mist cells before it, ${aAfterInfo.chunks} and ${aAfterInfo.cells} after. And it had to: ${aStale.n} of those ${A1.lit.length} lit tiles are NOT forest of any kind in the new world — ${aStale.say.join(', ')} — which is exactly the picture 9c.md reported, light pooling on ground that never had a canopy. Rebuilt in the new world the same ${A2.got.length} chunks light ${A2.lit.length} tiles and ${aWorldB.n} of them is anything but FOREST or DARK FOREST, with ${aWorldB.zn} carrying a stale height — the other half of 9c's finding, since the z is baked beside the tile. The consumer still has NO biome re-check (\`if (dark ? !wantD : !wantF) continue;\` ${aNoRecheck}), so the drop is the only thing standing between a rebuild and a stale dapple, and it is where a rebuild cannot miss it: pbOnGroundReset clears the air caches beside the tuft lists in its own try (${aClears} guarded clears in the function), groundCacheReset calls it, tileCache.clear is patched to call groundCacheReset, and performWorldReset calls tileCache.clear (the whole chain ${aChain})`,
+          results.push([`Living World S4, THE FOREST'S LIGHT NO LONGER HANGS OVER A WORLD THAT IS GONE — the real Unmaking, driven by performWorldReset() itself through debugRunWorldReset (execAllowed ${aAllowed}, verdict "${aVerdict}", seed ${aSeedA} -> ${aSeedB}): in world ${aSeedA} the air module baked ${A1.got.length} of ${aChunks.length} chunks round the forest at ${aBest[0] * ACH},${aBest[1] * ACH} (${aBest[2]} of 16 probes forest) and put ${A1.lit.length} dapples and shafts on tiles that were all FOREST or DARK FOREST (${aWorldA.n} strangers), each carrying that tile's own groundZ (${aWorldA.zn} off) and each inside its own ${ACH}-tile chunk (${aSpanBad} outside). BOTH static caches were full and both are empty after it: ${aBeforeInfo.chunks} chunks and ${aBeforeInfo.cells} mist cells before, ${aAfterInfo.chunks} and ${aAfterInfo.cells} after — and the mist cells are there to be counted only because this block drove pbDrawAirLight, the one writer of that map in the whole file (${aCellWriters} site). And the drop had to happen: ${aStale.n} of those ${A1.lit.length} lit tiles are NOT forest of any kind in the new world — ${aStale.say.join(', ')} — which is exactly the picture 9c.md reported, light pooling on ground that never had a canopy. Rebuilt in the new world the same ${A2.got.length} chunks light ${A2.lit.length} tiles and ${aWorldB.n} of them is anything but FOREST or DARK FOREST, with ${aWorldB.zn} carrying a stale height — the other half of 9c's finding, since the z is baked beside the tile. The consumer still has NO biome re-check (\`if (dark ? !wantD : !wantF) continue;\` ${aNoRecheck}), so the drop is the only thing standing between a rebuild and a stale dapple, and it is where a rebuild cannot miss it: pbOnGroundReset makes ${aClears} ground drops in its own guarded lines, groundCacheReset calls it, tileCache.clear is patched to call groundCacheReset, and performWorldReset calls tileCache.clear (the whole chain ${aChain}). The two counts above are what catch a swallowed throw in those guards, since the guards cannot report one themselves`,
             aVerdict === 'reset' && aAllowed === true && aSeedA !== aSeedB &&
-            aBeforeInfo.chunks > 0 && aAfterInfo.chunks === 0 && aAfterInfo.cells === 0 &&
+            aBeforeInfo.chunks > 0 && aBeforeInfo.cells > 0 &&
+            aAfterInfo.chunks === 0 && aAfterInfo.cells === 0 &&
             aWorldA.n === 0 && aWorldA.zn === 0 && aSpanBad === 0 && A1.lit.length > 20 &&
             aStale.n > 0 && A2.lit.length > 20 && aWorldB.n === 0 && aWorldB.zn === 0 &&
-            aNoRecheck && aChain && aClears === 4]);
+            aNoRecheck && aChain && aClears === 3 && aCellWriters === 1]);
         }
       } catch (e) { results.push(['Living World S4 forest light after a reset: the block runs without throwing (' + (e && e.message) + ')', false]); }
       finally {

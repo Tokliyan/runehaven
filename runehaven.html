@@ -26411,7 +26411,10 @@ const pbStats = { bakes: 0, fails: 0, ms: 0, maxMs: 0, hits: 0, misses: 0, texGe
                   tufts: 0, trees: 0, treeFallbacks: 0, props: 0, tuftLists: 0, propBakes: 0,
                   /* slice 9g step 1: tufts dropped at build time because higher ground in
                      front of them hides their own tile. Cumulative over a session, like
-                     tuftLists beside it, and read by the gate off debugPbInfo().stats. */
+                     tuftLists beside it. run4 reads it off debugPbInfo().stats and asserts
+                     it advanced by exactly the number of tufts its own subtraction counted,
+                     so the counter cannot drift away from the cull; debug/s4cap.js prints
+                     it beside the drawn count on every capture. */
                   tuftsHidden: 0 };
 function pbBake(box, px, draw, opts) {
   const fin = !opts || opts.finish !== false;
@@ -26750,7 +26753,11 @@ function pbOnGroundReset() {
      above it. */
   try { pbAirMistFrz.t = 0; pbAirMistFrz.spd = 0; pbAirMistFrz.dx = 0; pbAirMistFrz.dy = 0; } catch (e) { /* not initialised yet: nothing to drop */ }
   /* slice 9g step 2: the AIR module's two static caches are ground as well, and
-     until tonight nothing ever dropped them. docs/nightly/9c.md found it and
+     until tonight nothing ever dropped them. NOTE that this puts them on
+     debugSetPb's path as well as a rebuild's, since that hook also calls
+     groundCacheReset: a harness that flips a PIXEL_BIOMES switch now starts
+     the air module cold. In the shipped game no switch ever moves at runtime,
+     so there a rebuild is the only way in; docs/nightly/9g.md records it. docs/nightly/9c.md found it and
      verified it independently: pbAirChunk keys on cx * 65536 + cy — chunk
      coordinates, no seed — and bakes into each chunk the tiles that were
      B.FOREST or B.DARKFOREST *at build time* together with their groundZ; the
@@ -26764,9 +26771,19 @@ function pbOnGroundReset() {
      a real in-game event with a countdown, and `forest` ships true, so this
      was live in main. pbAirCells goes with it for the same reason one step
      down: each cell caches whether there is any Dark Forest in or round it,
-     which is a reading of a world that the rebuild has replaced. Its own try,
-     like the three above it: both are consts declared far below this
-     function, so the very first world build reaches here inside their TDZ. */
+     which is a reading of a world that the rebuild has replaced.
+     The try follows the convention of the three above it, and the
+     fresh-context review corrected what that convention is FOR: both maps are
+     consts declared far below this function, but nothing at top level calls
+     pbOnGroundReset — the only two callers are the patched tileCache.clear
+     and debugSetPb, and the first world build runs from the login handler,
+     long after evaluation has passed their declarations. So the TDZ those
+     comments describe does not happen on any current path, and what the guard
+     really does is swallow a future genuine failure. That is why the run4
+     clause asserts both maps EMPTY after a real reset rather than trusting the
+     line to have run: a swallowed throw shows up there as a non-zero count.
+     The same correction applies to the three clears above, which have carried
+     this reasoning since slices 1b, 7b and 9c; none of them is changed here. */
   try { pbAirChunks.clear(); pbAirCells.clear(); } catch (e) { /* not initialised yet: nothing to drop */ }
 }
 /* a tile's tone patch: the flat top moved one small step lighter or darker by
@@ -26956,10 +26973,31 @@ function pbTuftPlan(tx, ty, b) {      // [count, kind index, variant base]
    when it is taller still. Either way it is nearer, it is drawn after the
    tuft's own tile, and the tuft would be painted over it.
 
-   Only h > h0 is worth asking. At h = h0 the offset is zero and the answer is
-   the tuft's own tile, which is the picture we want; below h0 the offset is
-   NEGATIVE and points away from the camera, at tiles drawn before this one,
-   which cannot cover anything.
+   Turn that round and it is a RAY. Walk t tiles along both axes and the
+   height that still lands on the same pixel is h0 + t * RISE, with
+   RISE = 2 * IH2 / HZ = 1.375 levels a tile: the screen drops 2 * IH2 px a
+   tile and HZ px buys one level back. Any tile whose own top stands AT or
+   ABOVE the ray where the ray enters it blocks the pixel. The walk stops at
+   t = (PB_TUFT_OCC_H - h0) / RISE, because past that even the world's tallest
+   top is below the ray.
+
+   IT MUST BE WALKED TILE BY TILE, NOT SAMPLED PER LEVEL. A first version of
+   this function stepped h one whole level at a time, which is 0.727 tiles on
+   each axis and 1.45 tiles along the x + y the screen cares about, so the
+   tiles the ray crosses BETWEEN two samples were never tested. The
+   fresh-context review measured what that left: 28 of 2987 tufts still drawn
+   over a nearer tile's cliff face, and the two worst had their base pixel 17
+   and 23 px down a 32 px face — on SHALLOW, which is to say reeds, which is
+   to say 9d.md's defect still shipping. The DDA below enters every tile the
+   ray touches, including both tiles at a corner crossing, and costs about six
+   height lookups rather than four. That version's comment blamed "a tile one
+   step off its own screen column, which a column ray cast cannot see
+   sideways"; that was the wrong diagnosis — the offset IS the sideways walk,
+   and what was missing was the tiles between samples.
+
+   Only t > 0 is worth asking. At t = 0 the answer is the tuft's own tile,
+   which is the picture we want; a negative t points away from the camera, at
+   tiles drawn before this one, which cannot cover anything.
 
    Heights are read through groundZ's own Math.max(0, h) clamp — h0 comes from
    z, which groundZ already clamped — so the test measures the tops that are
@@ -26984,11 +27022,17 @@ function pbTuftPlan(tx, ty, b) {      // [count, kind index, variant base]
    in pbDrawTufts and is not folded in here.
    --------------------------------------------------------------------- */
 const PB_TUFT_OCC_H = 4;                                    // the tallest painted top the world can hold: rawHeight's PEAK branch, 2 + round(noise * 2)
+const PB_TUFT_OCC_RISE = 2 * IH2 / HZ;                      // levels of height a tile of travel buys back: 1.375. One level is 1 / this = PB_AIR_SHIFT's 0.727 tiles
 function pbTuftHidden(gx, gy, z) {
   const h0 = z / HZ;                                        // the tuft's own painted level; groundZ clamped it at 0, so this is an integer >= 0
-  for (let h = h0 + 1; h <= PB_TUFT_OCC_H; h++) {
-    const s = (h - h0) * HZ / (2 * IH2);                     // h levels up the screen column, in tiles along BOTH axes
-    if (heightAt(Math.floor(gx + s), Math.floor(gy + s)) >= h) return true;
+  const tMax = (PB_TUFT_OCC_H - h0) / PB_TUFT_OCC_RISE;      // past here the world's tallest top is under the ray
+  let tx = Math.floor(gx), ty = Math.floor(gy);
+  let nx = tx + 1 - gx, ny = ty + 1 - gy;                    // t at which the ray leaves this tile on each axis
+  let t = nx < ny ? nx : ny;
+  while (t <= tMax) {
+    if (nx <= ny) { tx++; nx += 1; } else { ty++; ny += 1; }  // at a corner both fire, on two passes at the same t
+    if (heightAt(tx, ty) >= h0 + t * PB_TUFT_OCC_RISE) return true;
+    t = nx < ny ? nx : ny;
   }
   return false;
 }
