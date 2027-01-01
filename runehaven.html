@@ -26749,6 +26749,25 @@ function pbOnGroundReset() {
      next Off re-snapshot from the live world. Its own try, like the two
      above it. */
   try { pbAirMistFrz.t = 0; pbAirMistFrz.spd = 0; pbAirMistFrz.dx = 0; pbAirMistFrz.dy = 0; } catch (e) { /* not initialised yet: nothing to drop */ }
+  /* slice 9g step 2: the AIR module's two static caches are ground as well, and
+     until tonight nothing ever dropped them. docs/nightly/9c.md found it and
+     verified it independently: pbAirChunk keys on cx * 65536 + cy — chunk
+     coordinates, no seed — and bakes into each chunk the tiles that were
+     B.FOREST or B.DARKFOREST *at build time* together with their groundZ; the
+     lists are then consumed with no biome re-check at all (the draw tests the
+     SWITCH, never biomeAt). pbAirChunks was only ever shrunk by its own LRU
+     and pbAirCells only when it passed 4,000 entries, so after a world rebuild
+     the SHIPPED forest drew its dapples and light shafts on the previous
+     world's tiles, at the old heights — and with PB_AIR_CH 16 putting roughly
+     20 chunks in view against a PB_AIR_CHUNKS_MAX of 140, a player standing
+     still never evicted the stale ones. worldReset() is the admin Unmaking,
+     a real in-game event with a countdown, and `forest` ships true, so this
+     was live in main. pbAirCells goes with it for the same reason one step
+     down: each cell caches whether there is any Dark Forest in or round it,
+     which is a reading of a world that the rebuild has replaced. Its own try,
+     like the three above it: both are consts declared far below this
+     function, so the very first world build reaches here inside their TDZ. */
+  try { pbAirChunks.clear(); pbAirCells.clear(); } catch (e) { /* not initialised yet: nothing to drop */ }
 }
 /* a tile's tone patch: the flat top moved one small step lighter or darker by
    slow world noise, so a field reads in broad rolling patches, not a grid */
@@ -29180,7 +29199,9 @@ function debugPbAirInfo() {
     tide: { periodS: PB_AIR_TIDE_S, swash: PB_AIR_TIDE_A, run: PB_AIR_TIDE_RUN, slope: PB_AIR_TIDE_SLOPE, now: pbAirTide(0, 0, 0) },
     ms: { last: +st.ms.toFixed(3), avg: +st.msAvg.toFixed(3), max: +st.msMax.toFixed(3) },
     frame: { dayT: pbAirF.dayT, sun: pbAirF.sun, low: pbAirF.low, moon: pbAirF.moon, still: pbAirF.still },
-    chunks: pbAirChunks.size, chunkBuilds: st.builds, frames: st.frames,
+    /* slice 9g step 2: cells joins chunks here because both are the module's STATIC
+       caches of a world that a rebuild replaces, and the gate has to read both. */
+    chunks: pbAirChunks.size, cells: pbAirCells.size, chunkBuilds: st.builds, frames: st.frames,
   };
 }
 

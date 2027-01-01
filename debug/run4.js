@@ -20686,6 +20686,137 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       }
     }
 
+    /* ======= Living World S4 — THE FOREST'S LIGHT AFTER AN UNMAKING (9g step 2) ==
+       The second of slice 9g's two shipped-pixel fixes, and the one 9c.md
+       called "the one that matters most". pbAirChunk keys on cx * 65536 + cy
+       — chunk coordinates, no seed — and bakes into each chunk the tiles that
+       were B.FOREST or B.DARKFOREST *at build time*, with their groundZ. The
+       draw then consumes those lists with no biome re-check at all: it tests
+       the SWITCH (`if (dark ? !wantD : !wantF) continue;`), never biomeAt. And
+       until tonight nothing ever dropped the caches — pbAirChunks only by its
+       own LRU, pbAirCells only past 4,000 entries — so after a world rebuild
+       the SHIPPED forest drew its dapples and light shafts on the previous
+       world's tiles, at the old heights. `forest` ships true; this was live in
+       `main`.
+
+       This block drives the REAL Unmaking. Not a stand-in: it sets the admin
+       role and the arming key and calls debugRunWorldReset(), which is
+       performWorldReset() itself — the countdown's own executor, the path a
+       player's world actually takes. That is why this block is LAST in the
+       file: a real reset rewrites worldSeed, clears basePieces and
+       chestContents, strips Elder pets and re-spawns the player, so nothing
+       may run after it. It hands the seed, the player and the event flags
+       back in its own finally all the same.
+       ==================================================================== */
+    {
+      const W = window;
+      let aSeed = null, aPb = null, aPlayer = null, aRole = null;
+      try {
+        const aHooks = ['debugWorldInfo', 'debugPbInfo', 'debugSetPb', 'debugPbAirInfo', 'debugWorldSeedSet', 'debugRunWorldReset',
+          'debugSetV39', 'debugV39Info', 'debugSetPlayer', 'debugSetCam', 'biomeAt', 'heightAt', 'groundZ', 'pbAirChunk', 'pbFrameStart'];
+        const aMissing = aHooks.filter(k => typeof W[k] !== 'function');
+        if (aMissing.length) {
+          results.push([`Living World S4 forest light after a reset: the hooks exist (missing: ${aMissing.join(', ')})`, false]);
+        } else {
+          const AI = W.debugWorldInfo(), AB = AI.B, AN = AI.N;
+          const ABN = {}; for (const k in AB) ABN[AB[k]] = k;
+          const ACH = 16;                                  // PB_AIR_CH, pinned below off the built chunk's own span
+          aSeed = W.debugWorldSeedSet(123456789);
+          aPlayer = W.debugWorldInfo().player;
+          aPb = Object.assign({}, W.debugPbInfo().PIXEL_BIOMES);
+          W.debugSetPb({ biomes: { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true } });
+
+          /* a forest-rich neighbourhood of this world, found rather than quoted */
+          let aBest = null;
+          for (let cy = 6; cy < Math.floor(AN / ACH) - 6; cy += 11)
+            for (let cx = 6; cx < Math.floor(AN / ACH) - 6; cx += 13) {
+              let f = 0;
+              for (let q = 0; q < 16; q++) {
+                const b = W.biomeAt(cx * ACH + (q % 4) * 4 + 2, cy * ACH + ((q / 4) | 0) * 4 + 2);
+                if (b === AB.FOREST || b === AB.DARKFOREST) f++;
+              }
+              if (!aBest || f > aBest[2]) aBest = [cx, cy, f];
+            }
+          const aChunks = [];
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) aChunks.push([aBest[0] + dx, aBest[1] + dy]);
+
+          /* PB_AIR_BUILDS caps builds per FRAME; pbFrameStart resets the counter */
+          function aBuild() {
+            const got = [];
+            for (const [cx, cy] of aChunks) {
+              for (let tries = 0; tries < 8; tries++) {
+                try { W.pbFrameStart(Date.now()); } catch (e) { /* the counter resets on the next frame either way */ }
+                const C = W.pbAirChunk(cx, cy);
+                if (C) { got.push([cx, cy, C]); break; }
+              }
+            }
+            const lit = [];
+            for (const [cx, cy, C] of got) {
+              for (let i = 0; i < C.dap.length; i += 4) lit.push([C.dap[i], C.dap[i + 1], C.dap[i + 2] ? 'dapple(dark)' : 'dapple', C.dap[i + 3], cx, cy]);
+              for (let i = 0; i < C.shaft.length; i += 3) lit.push([C.shaft[i], C.shaft[i + 1], 'shaft', C.shaft[i + 2], cx, cy]);
+            }
+            return { got, lit };
+          }
+          function aStrangers(lit) {
+            const bad = [], zbad = [];
+            for (const [tx, ty, what, z, cx, cy] of lit) {
+              const b = W.biomeAt(tx, ty);
+              if (b !== AB.FOREST && b !== AB.DARKFOREST) { if (bad.length < 4) bad.push(`${what} at ${tx},${ty} is now ${ABN[b]}`); else bad.push(1); }
+              if (z !== W.groundZ(tx + 0.5, ty + 0.5) && zbad.length < 4) zbad.push(`${what} at ${tx},${ty} z ${z} vs ${W.groundZ(tx + 0.5, ty + 0.5)}`);
+            }
+            return { n: bad.length, say: bad.filter(x => x !== 1), zn: zbad.length, zsay: zbad };
+          }
+
+          const A1 = aBuild();
+          const aBeforeInfo = W.debugPbAirInfo();
+          const aSpanBad = A1.lit.filter(([tx, ty, , , cx, cy]) =>
+            tx < cx * ACH || tx >= cx * ACH + ACH || ty < cy * ACH || ty >= cy * ACH + ACH).length;
+          const aWorldA = aStrangers(A1.lit);
+          const aSeedA = W.debugV39Info().worldSeed;
+
+          /* THE REAL UNMAKING */
+          aRole = W.debugV39Info().role;
+          W.debugSetV39({ role: 'admin', armed: true });
+          const aAllowed = W.debugV39Info().execAllowed;
+          const aVerdict = await W.debugRunWorldReset();
+          const aAfterInfo = W.debugPbAirInfo();
+          const aSeedB = W.debugV39Info().worldSeed;
+
+          /* world B: how many of world A's lit tiles are no longer forest at all?
+             That count IS the bug, and it has to be non-zero or this gate proves nothing. */
+          const aStale = aStrangers(A1.lit);
+          const A2 = aBuild();
+          const aWorldB = aStrangers(A2.lit);
+
+          const aSrc = gameScript;
+          const aReset = aSrc.slice(aSrc.indexOf('function pbOnGroundReset()'), aSrc.indexOf('function pbTone('));
+          const aGcr = aSrc.slice(aSrc.indexOf('function groundCacheReset()'), aSrc.indexOf('function gcBake('));
+          const aWr = aSrc.slice(aSrc.indexOf('async function performWorldReset()'), aSrc.indexOf('function isWildVisible('));
+          const aChain = aReset.indexOf('pbAirChunks.clear(); pbAirCells.clear();') > 0 &&
+                         aReset.indexOf('pbTuftLists.clear();') > 0 &&
+                         aGcr.indexOf('pbOnGroundReset();') > 0 &&
+                         aGcr.indexOf('gcChunks.clear();') > 0 &&
+                         aSrc.indexOf('tileCache.clear = function () { clearTiles(); groundCacheReset(); };') > 0 &&
+                         aWr.indexOf('tileCache.clear();') > 0;
+          const aNoRecheck = aSrc.indexOf('if (dark ? !wantD : !wantF) continue;') > 0;
+          const aClears = (aReset.match(/catch \(e\) \{ \/\* not initialised yet: nothing to drop \*\/ \}/g) || []).length;
+
+          results.push([`Living World S4, THE FOREST'S LIGHT NO LONGER HANGS OVER A WORLD THAT IS GONE — the real Unmaking, driven by performWorldReset() itself through debugRunWorldReset (execAllowed ${aAllowed}, verdict "${aVerdict}", seed ${aSeedA} -> ${aSeedB}): in world ${aSeedA} the air module baked ${A1.got.length} of ${aChunks.length} chunks round the forest at ${aBest[0] * ACH},${aBest[1] * ACH} (${aBest[2]} of 16 probes forest) and put ${A1.lit.length} dapples and shafts on tiles that were all FOREST or DARK FOREST (${aWorldA.n} strangers), each carrying that tile's own groundZ (${aWorldA.zn} off) and each inside its own ${ACH}-tile chunk (${aSpanBad} outside). The reset emptied both static caches: ${aBeforeInfo.chunks} chunks and ${aBeforeInfo.cells} mist cells before it, ${aAfterInfo.chunks} and ${aAfterInfo.cells} after. And it had to: ${aStale.n} of those ${A1.lit.length} lit tiles are NOT forest of any kind in the new world — ${aStale.say.join(', ')} — which is exactly the picture 9c.md reported, light pooling on ground that never had a canopy. Rebuilt in the new world the same ${A2.got.length} chunks light ${A2.lit.length} tiles and ${aWorldB.n} of them is anything but FOREST or DARK FOREST, with ${aWorldB.zn} carrying a stale height — the other half of 9c's finding, since the z is baked beside the tile. The consumer still has NO biome re-check (\`if (dark ? !wantD : !wantF) continue;\` ${aNoRecheck}), so the drop is the only thing standing between a rebuild and a stale dapple, and it is where a rebuild cannot miss it: pbOnGroundReset clears the air caches beside the tuft lists in its own try (${aClears} guarded clears in the function), groundCacheReset calls it, tileCache.clear is patched to call groundCacheReset, and performWorldReset calls tileCache.clear (the whole chain ${aChain})`,
+            aVerdict === 'reset' && aAllowed === true && aSeedA !== aSeedB &&
+            aBeforeInfo.chunks > 0 && aAfterInfo.chunks === 0 && aAfterInfo.cells === 0 &&
+            aWorldA.n === 0 && aWorldA.zn === 0 && aSpanBad === 0 && A1.lit.length > 20 &&
+            aStale.n > 0 && A2.lit.length > 20 && aWorldB.n === 0 && aWorldB.zn === 0 &&
+            aNoRecheck && aChain && aClears === 4]);
+        }
+      } catch (e) { results.push(['Living World S4 forest light after a reset: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        try { W.debugSetV39({ clearEvent: true, role: aRole === 'admin' ? 'admin' : 'player' }); } catch (e) { /* the flags were already back */ }
+        try { if (aPb) W.debugSetPb({ biomes: aPb }); } catch (e) { /* the switches were already back */ }
+        try { if (aSeed !== null) W.debugWorldSeedSet(aSeed); } catch (e) { /* the world was already back */ }
+        try { if (aPlayer) { W.debugSetPlayer({ x: aPlayer.x, y: aPlayer.y, hp: aPlayer.hp }); W.debugSetCam(aPlayer.x, aPlayer.y); } } catch (e) { /* the player was already back */ }
+      }
+    }
+
     let allOk = true;
     for (const [n, ok] of results) { console.log((ok ? 'PASS' : 'FAIL') + ' - ' + n); if (!ok) allOk = false; }
     process.exit(allOk && !caught ? 0 : 1);
