@@ -26408,7 +26408,11 @@ const PB_FORCE_PER_FRAME = 40;     // ground props bake inside a chunk bake, out
    only while it fills, then nothing. */
 const PB_TREE_BAKES_PER_FRAME = 3, PB_TREE_MS_PER_FRAME = 6;
 const pbStats = { bakes: 0, fails: 0, ms: 0, maxMs: 0, hits: 0, misses: 0, texGen: 0, texMs: 0,
-                  tufts: 0, trees: 0, treeFallbacks: 0, props: 0, tuftLists: 0, propBakes: 0 };
+                  tufts: 0, trees: 0, treeFallbacks: 0, props: 0, tuftLists: 0, propBakes: 0,
+                  /* slice 9g step 1: tufts dropped at build time because higher ground in
+                     front of them hides their own tile. Cumulative over a session, like
+                     tuftLists beside it, and read by the gate off debugPbInfo().stats. */
+                  tuftsHidden: 0 };
 function pbBake(box, px, draw, opts) {
   const fin = !opts || opts.finish !== false;
   const pad = fin ? px : 0;
@@ -26898,6 +26902,77 @@ function pbTuftPlan(tx, ty, b) {      // [count, kind index, variant base]
   }
   return [0, 0];
 }
+/* ---------------------------------------------------------------------
+   slice 9g step 1 — A TUFT BEHIND A CLIFF IS NOT DRAWN OVER IT.
+
+   pbDrawTufts is one flat pass called after the WHOLE ground is drawn and it
+   depth-sorts nothing against the terrain, so a tuft whose own tile is hidden
+   behind higher ground in front of it was painted on top of that ground.
+   docs/nightly/9d.md measured it: of 40 reeds in view at the volcanic river,
+   27 had VOLROCK and only 13 had water at their own base pixel. 9e.md found
+   it live in `main` once `coast` shipped true, and the SAME pass draws the
+   shipped Plains and Forest tufts, so it is not confined to the reeds.
+
+   This is the occlusion test the slice asks for, and it is 9d's OWN
+   measurement turned into code: "what is drawn at the tuft's base pixel?" It
+   is a ray cast back up the screen column, the same geometry pbAirHidden uses
+   for water-plane points, generalised to a tuft that may stand on land at any
+   height.
+
+   Invert the projection at a candidate height. The base sits at
+   sx = (gx - gy) * IW2 and sy = (gx + gy) * IH2 - z. The world point that
+   lands on that same pixel while standing h levels up satisfies
+
+       x - y = gx - gy                      (the screen column does not move)
+       x + y = gx + gy + (h - h0) * HZ / IH2
+
+   so x = gx + s and y = gy + s with s = (h - h0) * HZ / (2 * IH2), the SAME
+   offset on both axes. One level of that is HZ / (2 * IH2) = 0.727 tiles —
+   PB_AIR_SHIFT's own number, for PB_AIR_SHIFT's own reason.
+
+   So the tile whose top face would be painted at the tuft's base pixel, were
+   it h levels high, is the one at (gx + s, gy + s); and if the tile actually
+   standing there is h levels or MORE, that pixel belongs to it — to its top
+   face at exactly h, and to the south or east cliff face descending from it
+   when it is taller still. Either way it is nearer, it is drawn after the
+   tuft's own tile, and the tuft would be painted over it.
+
+   Only h > h0 is worth asking. At h = h0 the offset is zero and the answer is
+   the tuft's own tile, which is the picture we want; below h0 the offset is
+   NEGATIVE and points away from the camera, at tiles drawn before this one,
+   which cannot cover anything.
+
+   Heights are read through groundZ's own Math.max(0, h) clamp — h0 comes from
+   z, which groundZ already clamped — so the test measures the tops that are
+   PAINTED and not the raw sea floor. That clamp is the whole reason a reed on
+   a SHALLOW tile at height -1 is coplanar with its water rather than under it
+   (9d.md's doubt pass). PEAK's variedZ jitter (up to +9 px) is deliberately
+   left out: it can only make an occluder taller, so ignoring it under-culls
+   and never over-culls.
+
+   WHY CULL AND NOT SORT. The slice says "depth-sort or occlusion test,
+   whichever is smaller and cheaper". A real sort means interleaving the tuft
+   pass with the ground pass; the cull is eight lines and costs nothing per
+   frame. A tuft whose base is behind the cliff is behind the cliff: the
+   honest picture is that it is not there to see.
+
+   WHY AT BUILD TIME. Terrain height is fixed for a world, the projection does
+   not rotate, and the lists are dropped on every rebuild (pbOnGroundReset),
+   so the answer cannot change while a list lives. Evaluating it once per tuft
+   in pbBuildTufts instead of once per tuft per frame makes the live pass
+   strictly cheaper than before. Buildings are the other thing that hides a
+   tuft, and they come and go, which is why pbBaseTiles stays a per-frame test
+   in pbDrawTufts and is not folded in here.
+   --------------------------------------------------------------------- */
+const PB_TUFT_OCC_H = 4;                                    // the tallest painted top the world can hold: rawHeight's PEAK branch, 2 + round(noise * 2)
+function pbTuftHidden(gx, gy, z) {
+  const h0 = z / HZ;                                        // the tuft's own painted level; groundZ clamped it at 0, so this is an integer >= 0
+  for (let h = h0 + 1; h <= PB_TUFT_OCC_H; h++) {
+    const s = (h - h0) * HZ / (2 * IH2);                     // h levels up the screen column, in tiles along BOTH axes
+    if (heightAt(Math.floor(gx + s), Math.floor(gy + s)) >= h) return true;
+  }
+  return false;
+}
 function pbBuildTufts(cx, cy) {
   const out = [];
   const x0 = cx * PB_TUFT_CHUNK, y0 = cy * PB_TUFT_CHUNK;
@@ -26911,7 +26986,9 @@ function pbBuildTufts(cx, cy) {
     for (let i = 0; i < plan[0]; i++) {
       const gx = tx + 0.18 + hash2(tx, ty, 2031 + i * 7) * 0.64, gy = ty + 0.18 + hash2(tx, ty, 2033 + i * 7) * 0.64;
       const kind = plan[1] === 0 && b === B.FOREST && i > 0 ? 3 : plan[1];
-      out.push(gx, gy, groundZ(gx, gy), kind, (hash2(tx, ty, 2037 + i * 7) * 3) | 0, b);
+      const gz = groundZ(gx, gy);
+      if (pbTuftHidden(gx, gy, gz)) { pbStats.tuftsHidden++; continue; }   // slice 9g step 1: higher ground in front of it hides this tuft's own tile
+      out.push(gx, gy, gz, kind, (hash2(tx, ty, 2037 + i * 7) * 3) | 0, b);
     }
   }
   pbStats.tuftLists++;
@@ -27225,6 +27302,9 @@ function debugPbInfo() {
   return { PIXEL_BIOMES: Object.assign({}, PIXEL_BIOMES), WIND: Object.assign({}, WIND), stats: Object.assign({}, pbStats),
            WIND_GUST_LEN, WIND_GUST_SPEED, WIND_WEATHER: Object.assign({}, WIND_WEATHER), WIND_AMP: Object.assign({}, WIND_AMP),
            PB_TEX, PB_TREE_STIFF, PB_LEAN_GAIN, PB_FORCE_PER_FRAME, tuftLists: pbTuftLists.size, texCached: pbTexCache.size,
+           /* slice 9g step 1: the tuft occlusion test's own ceiling and step, so a gate
+              measures the cull off the code instead of quoting its numbers back to it. */
+           PB_TUFT_OCC_H, PB_TUFT_OCC_STEP: HZ / (2 * IH2), HZ, IH2, IW2,
            /* slice 7b: the Sand's ripple divisor and the direction this world picked,
               so a gate can measure the pitch off the code instead of quoting a number
               back to itself — a mutation of the divisor alone used to slip past. */

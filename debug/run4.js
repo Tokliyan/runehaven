@@ -20500,6 +20500,192 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
       }
     }
 
+    /* ============ Living World S4 — TUFTS BEHIND CLIFFS (slice 9g step 1) ==
+       The first of slice 9g's two shipped-pixel fixes. pbDrawTufts is one
+       flat pass called after the WHOLE ground is drawn and it depth-sorts
+       nothing against the terrain, so a tuft whose own tile is hidden behind
+       higher ground in front of it was painted on top of that ground.
+       docs/nightly/9d.md measured it at the volcanic river (27 of 40 reeds
+       with rock, not water, at their own base pixel) and 9e.md recorded that
+       `coast` shipping true made it live in `main` — and that the SAME pass
+       draws the shipped Plains and Forest tufts, which had never been
+       measured. The fix is pbTuftHidden, an occlusion test evaluated ONCE per
+       tuft inside pbBuildTufts.
+
+       This block measures the fix against its OWN silhouette walk, not
+       against pbTuftHidden: gtHidden below re-derives, from IW2/IH2/HZ and
+       heightAt alone, which nearer tile's painted silhouette (top diamond,
+       south face or east face) covers a tuft's base pixel, exactly the way
+       drawGroundTile paints them. A gate that asked pbTuftHidden whether
+       pbTuftHidden was right would pass on any arithmetic at all.
+
+       Two-sided, and that is the point. Clause 2 proves the defect is GONE
+       (no drawn tuft has a nearer tile's TOP FACE at its base pixel) and
+       clause 3 proves nothing VISIBLE was culled — which is the failure mode
+       a cull invites, and the one that would quietly thin the shipped Plains.
+       The residue clause 2 does print is real and is not papered over: a tuft
+       whose base sits on the cliff FACE of a tile one step off its own screen
+       column is still drawn, because the column ray cast does not look
+       sideways. It is bounded here, reported in docs/nightly/9g.md, and it is
+       a partial overlap at a tile boundary, not a reed standing on a cliff.
+       ==================================================================== */
+    {
+      const W = window;
+      let gSeed = null, gPb = null;
+      try {
+        const gHooks = ['debugWorldInfo', 'debugPbInfo', 'debugSetPb', 'debugWorldSeedSet', 'biomeAt', 'heightAt',
+          'hash2', 'pbTuftPlan', 'pbBuildTufts', 'pbTuftHidden', 'arenaFloorAt', 'distToSeg'];
+        const gMissing = gHooks.filter(k => typeof W[k] !== 'function');
+        if (gMissing.length) {
+          results.push([`Living World S4 tuft occlusion: the hooks exist (missing: ${gMissing.join(', ')})`, false]);
+        } else {
+          const GI = W.debugWorldInfo(), GB = GI.B, GN = GI.N;
+          const GBN = {}; for (const k in GB) GBN[GB[k]] = k;
+          gSeed = W.debugWorldSeedSet(123456789);
+          gPb = Object.assign({}, W.debugPbInfo().PIXEL_BIOMES);
+          W.debugSetPb({ biomes: { plains: true, meadow: true, forest: true, darkforest: true, sand: true, coast: true } });
+          const PBI = W.debugPbInfo();
+          const gIW2 = PBI.IW2, gIH2 = PBI.IH2, gHZ = PBI.HZ, gOCCH = PBI.PB_TUFT_OCC_H, gSTEP = PBI.PB_TUFT_OCC_STEP;
+          const SPAWN = GI.SPAWN, SF = { x: SPAWN.x + 4, y: SPAWN.y + 2 };
+          const CH = 16;                                   // PB_TUFT_CHUNK, pinned below off the built list's own span
+
+          /* the gate's OWN answer: walk every nearer tile round the base pixel and ask
+             whether drawGroundTile's painted silhouette covers it. Returns
+             ['', ...] for nothing, or ['top' | 'Sface' | 'Eface', u, v, h]. */
+          function gtVariedZ(tx, ty) {
+            const h = W.heightAt(tx, ty), z = Math.max(0, h) * gHZ;
+            return (h >= 0 && W.biomeAt(tx, ty) === GB.PEAK) ? z + W.hash2(tx, ty, 73) * 9 : z;
+          }
+          function gtHidden(gx, gy, z) {
+            const sx = (gx - gy) * gIW2, sy = (gx + gy) * gIH2 - z;     // camera-independent: camOX/camOY cancel
+            const t0 = Math.floor(gx) + Math.floor(gy);
+            let top = null, face = null;
+            for (let u = Math.floor(gx) - 1; u <= Math.floor(gx) + 6; u++)
+              for (let v = Math.floor(gy) - 1; v <= Math.floor(gy) + 6; v++) {
+                if (u + v <= t0) continue;                                // drawn before this tuft's own tile
+                if (u < 0 || v < 0 || u >= GN || v >= GN) continue;
+                const h = W.heightAt(u, v); if (h < 0) continue;
+                const zT = gtVariedZ(u, v);
+                const cx = (u - v) * gIW2, cy = (u + v + 1) * gIH2 - zT;  // worldToScreen(u + .5, v + .5, zT), origin-relative
+                if (Math.abs(sx - cx) / gIW2 + Math.abs(sy - cy) / gIH2 <= 1) { if (!top) top = ['top', u, v, h]; continue; }
+                const hS = W.heightAt(u, v + 1), hE = W.heightAt(u + 1, v);
+                if (h > Math.max(-1, hS) && sx >= cx - gIW2 && sx <= cx) {
+                  const drop = zT - Math.max(-1, hS) * gHZ, yTop = cy + gIH2 * ((sx - cx + gIW2) / gIW2);
+                  if (sy >= yTop && sy <= yTop + drop && !face) face = ['Sface', u, v, h];
+                }
+                if (h > Math.max(-1, hE) && sx >= cx && sx <= cx + gIW2) {
+                  const drop = zT - Math.max(-1, hE) * gHZ, yTop = cy + gIH2 * ((cx + gIW2 - sx) / gIW2);
+                  if (sy >= yTop && sy <= yTop + drop && !face) face = ['Eface', u, v, h];
+                }
+              }
+            return top || face || ['', 0, 0, 0];
+          }
+
+          /* the candidate list pbBuildTufts starts from, re-derived from pbTuftPlan and the
+             same two skips, so the KEPT list can be subtracted from it */
+          function gtPlan(cx, cy) {
+            const out = [], x0 = cx * CH, y0 = cy * CH;
+            let arena = 0, trail = 0;
+            for (let ty = y0; ty < y0 + CH; ty++) for (let tx = x0; tx < x0 + CH; tx++) {
+              if (tx < 0 || ty < 0 || tx >= GN || ty >= GN) continue;
+              const b = W.biomeAt(tx, ty);
+              if (W.arenaFloorAt(tx, ty, b)) { arena++; continue; }
+              if (W.distToSeg(tx + 0.5, ty + 0.5, SPAWN.x, SPAWN.y, SF.x, SF.y) < 0.9) { trail++; continue; }
+              const plan = W.pbTuftPlan(tx, ty, b);
+              if (!plan || !plan[0]) continue;
+              for (let i = 0; i < plan[0]; i++) {
+                const gx = tx + 0.18 + W.hash2(tx, ty, 2031 + i * 7) * 0.64;
+                const gy = ty + 0.18 + W.hash2(tx, ty, 2033 + i * 7) * 0.64;
+                out.push([gx, gy, Math.max(0, W.heightAt(tx, ty)) * gHZ, b]);
+              }
+            }
+            return { list: out, arena, trail };
+          }
+
+          /* an unbiased spread of tuft chunks over the whole map, plus the volcanic river
+             chunk 9d and 9e stood in (901, 1716) */
+          const gChunks = [];
+          for (let cy = 4; cy < Math.floor(GN / CH) - 4; cy += 23)
+            for (let cx = 4; cx < Math.floor(GN / CH) - 4; cx += 29) gChunks.push([cx, cy]);
+          gChunks.push([Math.floor(901 / CH), Math.floor(1716 / CH)]);
+          let gCand = 0, gKept = 0, gArena = 0, gTrail = 0;
+          let gKeptTop = 0, gKeptFace = 0, gCulledVisible = 0, gCulledTop = 0, gCulledFace = 0;
+          const gByB = {}, gKeptEx = [], gCulledEx = [];
+          let gBadSpan = 0, gBadZ = 0;
+          for (const [cx, cy] of gChunks) {
+            const L = W.pbBuildTufts(cx, cy);
+            const P = gtPlan(cx, cy);
+            gArena += P.arena; gTrail += P.trail;
+            const keptKey = new Set();
+            for (let i = 0; i < L.length; i += 6) {
+              keptKey.add(L[i].toFixed(5) + '|' + L[i + 1].toFixed(5));
+              const x = L[i], y = L[i + 1], z = L[i + 2], b = L[i + 5];
+              if (Math.floor(x) < cx * CH || Math.floor(x) >= cx * CH + CH ||
+                  Math.floor(y) < cy * CH || Math.floor(y) >= cy * CH + CH) gBadSpan++;   // pins PB_TUFT_CHUNK = 16
+              if (z !== Math.max(0, W.heightAt(Math.floor(x), Math.floor(y))) * gHZ) gBadZ++;
+              const t = gtHidden(x, y, z);
+              const nm = GBN[b] || b;
+              gByB[nm] = gByB[nm] || { kept: 0, culled: 0 };
+              gByB[nm].kept++;
+              if (t[0] === 'top') { gKeptTop++; if (gKeptEx.length < 4) gKeptEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} over ${GBN[W.biomeAt(t[1], t[2])]} h${t[3]}`); }
+              else if (t[0]) { gKeptFace++; if (gKeptEx.length < 4 && gKeptTop === 0) gKeptEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} on the ${t[0]} of ${GBN[W.biomeAt(t[1], t[2])]} h${t[3]}`); }
+              gKept++;
+            }
+            for (const [x, y, z, b] of P.list) {
+              gCand++;
+              if (keptKey.has(x.toFixed(5) + '|' + y.toFixed(5))) continue;
+              const nm = GBN[b] || b;
+              gByB[nm] = gByB[nm] || { kept: 0, culled: 0 };
+              gByB[nm].culled++;
+              const t = gtHidden(x, y, z);
+              if (t[0] === 'top') gCulledTop++;
+              else if (t[0]) gCulledFace++;
+              else { gCulledVisible++; if (gCulledEx.length < 4) gCulledEx.push(`${nm} ${x.toFixed(2)},${y.toFixed(2)} h${W.heightAt(Math.floor(x), Math.floor(y))}`); }
+            }
+          }
+          const gCulled = gCand - gKept;
+          const gByBSay = Object.keys(gByB).sort().map(k => `${k} ${gByB[k].kept} drawn / ${gByB[k].culled} hidden`).join(', ');
+
+          /* the test is a pure function of the three numbers it is built from */
+          const gStepWant = gHZ / (2 * gIH2);
+          let gPure = true;
+          for (let q = 0; q < 200; q++) {
+            const x = 300 + q * 7.13, y = 900 + q * 11.37, z = Math.max(0, W.heightAt(Math.floor(x), Math.floor(y))) * gHZ;
+            if (W.pbTuftHidden(x, y, z) !== W.pbTuftHidden(x, y, z)) gPure = false;
+          }
+          /* the world's tallest painted top really is PB_TUFT_OCC_H */
+          let gMaxH = -9;
+          for (let ty = 40; ty < GN - 40; ty += 37) for (let tx = 40; tx < GN - 40; tx += 41) {
+            const h = W.heightAt(tx, ty); if (h > gMaxH) gMaxH = h;
+          }
+          /* it is a BUILD-time test, not a per-frame one: one call site, and it is in
+             pbBuildTufts, not in pbDrawTufts */
+          const gSrcCalls = gameScript.split('pbTuftHidden(').length - 1;   // 1 declaration + 1 call
+          const gDrawBody = gameScript.slice(gameScript.indexOf('function pbDrawTufts('),
+                                             gameScript.indexOf('TREES — the same trees in the same places'));
+          const gBuildBody = gameScript.slice(gameScript.indexOf('function pbBuildTufts('),
+                                              gameScript.indexOf('const PB_TUFT_BOX'));
+          const gDrawClean = gDrawBody.indexOf('pbTuftHidden') < 0 && gDrawBody.indexOf('heightAt') < 0;
+          const gBuildHas = gBuildBody.indexOf('if (pbTuftHidden(gx, gy, gz))') > 0;
+
+          results.push([`Living World S4 tufts, the occlusion test's arithmetic is the PROJECTION's own inverse and is read off the code: one height level moves a screen column ${gSTEP} of a tile along BOTH world axes (HZ ${gHZ} / (2 * IH2 ${gIH2}) = ${gStepWant}, ${gSTEP === gStepWant ? 'the same' : 'MISMATCH'}), which is PB_AIR_SHIFT's own number for PB_AIR_SHIFT's own reason, and the ceiling it climbs to is PB_TUFT_OCC_H ${gOCCH} against a tallest painted top of ${gMaxH} actually found on this map — so the loop never stops below the highest ground there is and never walks past it. The test is a pure function of (gx, gy, z) with no camera, no player and no clock in it (${gPure ? '200 of 200 probes answered twice the same' : 'NOT PURE'}), and it runs ONCE PER TUFT AT BUILD TIME: ${gSrcCalls} appearances of \`pbTuftHidden(\` in the whole file (its declaration and its one call), the call is inside pbBuildTufts (${gBuildHas}), and pbDrawTufts names neither it nor heightAt (${gDrawClean}) — which is why the live pass costs LESS than it did and not more`,
+            gSTEP === gStepWant && gOCCH === 4 && gMaxH === gOCCH && gPure && gSrcCalls === 2 && gBuildHas && gDrawClean]);
+
+          results.push([`Living World S4 tufts, THE DEFECT IS GONE — not one tuft in a built list is drawn over a nearer tile's TOP FACE: over ${gChunks.length} tuft chunks spread across the whole ${GN}x${GN} map, the volcanic river chunk 9d and 9e stood in among them, pbBuildTufts kept ${gKept} tufts of ${gCand} the plan placed (${gCulled} culled, ${(100 * gCulled / Math.max(1, gCand)).toFixed(2)}%), and a silhouette walk this block derives ITSELF from IW2/IH2/HZ and heightAt — the top diamond, the south face and the east face exactly as drawGroundTile paints them, over every nearer tile round the base pixel — finds a nearer tile's TOP at the base pixel of ${gKeptTop} of them. The residue it does find is the cliff FACE of a tile one step off the tuft's own screen column, which a column ray cast cannot see sideways: ${gKeptFace} of ${gKept} (${(100 * gKeptFace / Math.max(1, gKept)).toFixed(2)}%, bound 1.50%), a partial overlap at a tile boundary and NOT a reed standing on a cliff — it is reported in docs/nightly/9g.md rather than papered over${gKeptEx.length ? '; first few: ' + gKeptEx.join(' | ') : ''}. Every kept tuft also lies inside its own 16-tile chunk (${gBadSpan} outside) and carries groundZ's own clamped datum (${gBadZ} off), so the list the pass reads is the list this clause measured`,
+            gKeptTop === 0 && gKept > 500 && gCulled > 0 && gBadSpan === 0 && gBadZ === 0 &&
+            gKeptFace / Math.max(1, gKept) <= 0.015]);
+
+          results.push([`Living World S4 tufts, and NOTHING VISIBLE WAS CULLED — the failure a cull invites, which here would quietly thin the shipped Plains: of the ${gCulled} tufts pbBuildTufts dropped, the same independent walk says ${gCulledTop} were under a nearer tile's top face and ${gCulledFace} under a cliff face, and ${gCulledVisible} were standing in the open${gCulledEx.length ? ' (' + gCulledEx.join(' | ') + ')' : ''}. It is not the reeds' problem alone and the shipped biomes prove it: ${gByBSay} — the same flat pass draws them all, which is what 9d.md named and could not measure. The arena floor (${gArena} tiles) and the spawn trail (${gTrail}) are the two skips that were already there and this clause steps round them exactly as pbBuildTufts does, so the candidate count it subtracts from is the same one the build starts from`,
+            gCulledVisible === 0 && gCulled === gCulledTop + gCulledFace + gCulledVisible &&
+            (gByB.PLAINS ? gByB.PLAINS.culled > 0 : false) && (gByB.SHALLOW ? gByB.SHALLOW.culled > 0 : false)]);
+        }
+      } catch (e) { results.push(['Living World S4 tuft occlusion: the block runs without throwing (' + (e && e.message) + ')', false]); }
+      finally {
+        try { if (gPb) W.debugSetPb({ biomes: gPb }); } catch (e) { /* the switches were already back */ }
+        try { if (gSeed !== null) W.debugWorldSeedSet(gSeed); } catch (e) { /* the world was already back */ }
+      }
+    }
+
     let allOk = true;
     for (const [n, ok] of results) { console.log((ok ? 'PASS' : 'FAIL') + ' - ' + n); if (!ok) allOk = false; }
     process.exit(allOk && !caught ? 0 : 1);
