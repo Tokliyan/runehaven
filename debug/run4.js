@@ -673,14 +673,42 @@ window.addEventListener('error', e => { if (!caught) caught = e.error || e.messa
      dominant term rather than the warp — PLAUSIBLY, not measured. Three
      one-line counterfactuals would settle it and are a slice of their own.
 
-     With `noise` off the count is the old 237,760. That is 9d's measurement
-     (docs/nightly/9d.md: "Green again with `noise` false"), inherited, NOT
-     re-measured tonight. This pin follows the trial, so if the trial is ever
-     switched off this literal goes back — the two-sided form
-     `dark === (debugRepoTry().noise ? 235213 : 237760)` is strictly stronger
-     and wants no future edit, and it is what the next slice should write once
-     the 237,760 has been re-measured rather than assumed. */
-  results.push([`Dark Forest band untouched (${dark} tiles)`, dark === 235213]);
+     Slice 9h step 1 (Sun 3 Jan 2027) wrote the two-sided form the paragraph
+     below used to only ask for, and BOTH of its numbers were measured on this
+     branch head tonight rather than inherited:
+       - `noise` on  (what this harness boots as today): 235,213. Unchanged.
+       - `noise` off (what it boots as if the kill switch is ever pulled):
+         237,760. This is the same figure 9d reported, now confirmed rather
+         than carried over.
+
+     HOW THE OFF-SIDE MUST BE MEASURED, because the obvious way gives a wrong
+     number. Flipping the switch AFTER login with `debugRepoTry({noise:false})`
+     counts 238,259, not 237,760 — a 499-tile error. The cause was measured,
+     not assumed: placeLandmarks() reads the elevation field at worldgen, so
+     whichever way the switch was set THEN is baked into where the landmarks
+     sit, and flipping afterwards cannot move them. On this seed exactly one of
+     the twenty Ruins moves between the two boots — {x:1812,y:1057,mtn} with
+     the warp on, {x:1611,y:1230,dun} with it off — and its RUINB carve moves
+     with it. Spawn, Tower, Volcano and Mount are identical in both. The
+     mirror-image error is the same size in the other direction: boot with the
+     switch off and flip it on and the count is 234,407, not 235,213. So each
+     side of this clause is only true of a world GENERATED in that state, which
+     is the only state a real run is ever in. Measure it by booting the harness
+     with `?try=-noise` in the JSDOM url, never by flipping post-login.
+
+     What this does and does not strengthen: pulling the `noise` kill switch no
+     longer turns this clause red, which is all of 9f's item 2. It asserts no
+     less than before — the on-side literal is the same 235,213, and the
+     off-side replaces "red" with a pinned number. The 2,547-tile delta is
+     still NOT attributed per mechanism; that is still a slice of its own. */
+  /* The pin reads the live switch rather than a literal. `debugRepoTry` is
+     asserted to exist first: if it ever stops being exported this must be a
+     red clause, not a TypeError that takes the whole harness down mid-run. */
+  results.push(['debugRepoTry() is exported (the two-sided pin reads it)',
+                typeof window.debugRepoTry === 'function']);
+  const darkPin = (typeof window.debugRepoTry === 'function' && window.debugRepoTry().noise === false)
+    ? 237760 : 235213;
+  results.push([`Dark Forest band untouched (${dark} tiles, pin ${darkPin})`, dark === darkPin]);
       results.push(['regular Forest still exists', forest > 0]);
       results.push(['regular Meadow still exists', meadow > 0]);
       // Stag has no presence roll, so it must reliably find its biome. Unicorn
